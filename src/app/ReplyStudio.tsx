@@ -10,6 +10,7 @@ const TONES: ReplyTone[] = ['Helpful', 'Professional', 'Technical', 'Casual', 'C
 
 /** Prepared variations so regenerate visibly does something in the preview. */
 const restyle = (base: string, tone: ReplyTone, n: number): string => {
+  if (!base.trim()) return '';
   const first = base.split(/(?<=[.!?])\s+/)[0];
   const variants: Record<ReplyTone, string[]> = {
     Helpful: [base, `Had the same issue. ${base}`],
@@ -56,6 +57,8 @@ export const ReplyStudio: React.FC = () => {
   };
   const approved = existing?.status === 'approved' && existing.text === text;
   const limit = o.platform === 'x' ? 280 : 10000;
+  /** Live results arrive without drafts until AI drafting is connected. */
+  const hasSuggestions = Object.keys(o.drafts).length > 0;
 
   return (
     <Dialog open={!!studioFor} onClose={closeStudio} title="Reply Studio" wide>
@@ -68,7 +71,12 @@ export const ReplyStudio: React.FC = () => {
               {o.community ? ` · ${o.community}` : ''}
             </span>
           </div>
-          <p className="mt-3 text-[15px] leading-relaxed text-paper">{o.text}</p>
+          <p className="mt-3 max-h-72 overflow-y-auto whitespace-pre-line text-[15px] leading-relaxed text-paper">{o.text}</p>
+          {o.url && (
+            <a href={o.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-[13px] text-steel/75 underline decoration-white/20 underline-offset-4 hover:text-paper">
+              Read the full thread
+            </a>
+          )}
           <div className="mt-5 rounded-2xl bg-black/40 p-4">
             <p className="text-[13px] font-medium text-paper">Context used</p>
             <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-steel/70">
@@ -102,11 +110,22 @@ export const ReplyStudio: React.FC = () => {
           <label htmlFor="studio-text" className="mt-5 mb-2 block text-[13px] font-medium text-steel/85">
             Your reply
           </label>
-          <textarea id="studio-text" rows={7} value={text} onChange={(e) => setText(e.target.value)} className={cx(inputCls, 'resize-y leading-relaxed')} />
+          <textarea
+            id="studio-text"
+            rows={7}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={hasSuggestions ? undefined : 'Write your reply. AI drafts in your brand voice are coming next.'}
+            className={cx(inputCls, 'resize-y leading-relaxed')}
+          />
           <div className="mt-2 flex items-center justify-between text-[12.5px]">
-            <button type="button" onClick={regenerate} className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper">
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Regenerate
-            </button>
+            {hasSuggestions ? (
+              <button type="button" onClick={regenerate} className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper">
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Regenerate
+              </button>
+            ) : (
+              <span className="text-steel/55">No AI draft yet for live results</span>
+            )}
             <span className={cx('tabular-nums', text.length > limit ? 'text-paper' : 'text-steel/55')}>
               {text.length}
               {o.platform === 'x' && ` / ${limit}`}
@@ -134,7 +153,9 @@ export const ReplyStudio: React.FC = () => {
             )}
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-steel/60">
-            {anyConnected
+            {o.platform === 'hn'
+              ? 'Hacker News has no posting API — copy your approved reply and post it on the thread yourself.'
+              : anyConnected
               ? 'Connection is simulated in the preview — approving won’t post anything.'
               : 'Nothing is posted from the preview. Publishing arrives with live X and Reddit connections.'}
           </p>

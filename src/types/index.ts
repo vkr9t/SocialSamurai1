@@ -2,6 +2,9 @@
 
 export type PlatformType = 'x' | 'reddit';
 
+/** Where a discovered conversation came from. Hacker News is search-only (no publishing). */
+export type SourceType = PlatformType | 'hn';
+
 export type PersonalityId = 'strategist' | 'hunter' | 'creator' | 'warrior' | 'sensei' | 'ronin';
 
 export type ReplyTone = 'Helpful' | 'Professional' | 'Technical' | 'Casual' | 'Concise' | 'Bold';
@@ -18,12 +21,16 @@ export interface Signals {
 
 export interface Opportunity {
   id: string;
-  platform: PlatformType;
+  platform: SourceType;
   author: string;
   handle: string;
   /** Subreddit for Reddit, empty for X */
   community?: string;
   age: string;
+  /** Link to the original conversation (live results only) */
+  url?: string;
+  /** ISO time the conversation was posted (live results only) */
+  createdAt?: string;
   text: string;
   topic: string;
   intent: Intent;
@@ -87,6 +94,25 @@ export interface BrandProfile {
   audience: string;
   voice: string;
   personality: PersonalityId;
+}
+
+/** How one source fared in a Discover run. */
+export interface SourceStatus {
+  source: SourceType;
+  state: 'ok' | 'not_configured' | 'error';
+  found: number;
+  message?: string;
+}
+
+export interface DiscoverRequest {
+  keywords: string[];
+  profile: Pick<BrandProfile, 'product' | 'audience'>;
+}
+
+export interface DiscoverResponse {
+  opportunities: Opportunity[];
+  sources: SourceStatus[];
+  ranAt: string;
 }
 
 export interface AutomationRule {

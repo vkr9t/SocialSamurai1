@@ -1,5 +1,5 @@
 import React from 'react';
-import type { PlatformType } from '../types';
+import type { SourceType } from '../types';
 
 /* ------------------------------------------------------------------ */
 /* App UI kit — Steel & Ink, tuned for working screens                 */
@@ -86,13 +86,22 @@ export const RedditGlyph: React.FC<{ className?: string }> = ({ className = 'h-4
   </svg>
 );
 
-export const PlatformBadge: React.FC<{ platform: PlatformType; withLabel?: boolean }> = ({ platform, withLabel }) => (
+export const HnGlyph: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.5' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+    <rect x="1" y="1" width="22" height="22" rx="3" fill="currentColor" />
+    <path d="M7.5 6l4.5 7.5V18M16.5 6L12 13.5" stroke="#1a1a1a" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+  </svg>
+);
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const SOURCE_NAME: Record<SourceType, string> = { x: 'X', reddit: 'Reddit', hn: 'Hacker News' };
+
+export const PlatformBadge: React.FC<{ platform: SourceType; withLabel?: boolean }> = ({ platform, withLabel }) => (
   <span className="inline-flex items-center gap-1.5 text-[12.5px] text-steel/80">
     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.07] text-paper">
-      {platform === 'x' ? <XGlyph /> : <RedditGlyph />}
+      {platform === 'x' ? <XGlyph /> : platform === 'hn' ? <HnGlyph /> : <RedditGlyph />}
     </span>
-    {withLabel && (platform === 'x' ? 'X' : 'Reddit')}
-    {!withLabel && <span className="sr-only">{platform === 'x' ? 'X' : 'Reddit'}</span>}
+    {withLabel ? SOURCE_NAME[platform] : <span className="sr-only">{SOURCE_NAME[platform]}</span>}
   </span>
 );
 

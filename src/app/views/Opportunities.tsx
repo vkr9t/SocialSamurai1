@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, RotateCcw, X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
-import type { Opportunity, PlatformType } from '../../types';
-import { Btn, Card, Empty, PageHeader, PlatformBadge, ScoreDial, Tag, cx } from '../ui';
+import { Bookmark, BookmarkCheck, ExternalLink, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { useApp, type DiscoverState } from '../../context/AppContext';
+import type { Opportunity, SourceType } from '../../types';
+import { Btn, Card, Empty, PageHeader, PlatformBadge, SOURCE_NAME, ScoreDial, Tag, cx } from '../ui';
 
 const SIGNAL_LABELS: [keyof Opportunity['signals'], string][] = [
   ['relevance', 'Keyword relevance'],
@@ -29,10 +29,39 @@ export const Signals: React.FC<{ o: Opportunity }> = ({ o }) => (
 const statusTag = (s: Opportunity['status']) =>
   s === 'approved' ? <Tag tone="ok">Approved</Tag> : s === 'drafted' ? <Tag tone="plain">Draft saved</Tag> : s === 'saved' ? <Tag tone="muted">Saved</Tag> : null;
 
-type Filter = 'all' | PlatformType;
+type Filter = 'all' | SourceType;
+
+const timeAgo = (iso: string) => {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+
+/** One line per source: what was searched, what wasn't, and why. */
+const SourceBar: React.FC<{ state: DiscoverState }> = ({ state }) => {
+  if (state.status === 'loading' && !state.live) return <p className="mb-5 text-[13px] text-steel/70">Searching for conversations…</p>;
+  if (state.status === 'error') return <p className="mb-5 rounded-xl bg-white/[0.04] px-4 py-3 text-[13px] text-paper">Search failed: {state.error}</p>;
+  if (!state.sources.length) return null;
+  return (
+    <ul className="mb-5 flex flex-wrap gap-x-5 gap-y-2 text-[12.5px] text-steel/70" aria-label="Sources searched">
+      {state.sources.map((s) => (
+        <li key={s.source} className="inline-flex items-center gap-1.5" title={s.message}>
+          <span
+            className={cx('h-1.5 w-1.5 rounded-full', s.state === 'ok' ? 'bg-emerald-400' : s.state === 'error' ? 'bg-red-400' : 'bg-white/25')}
+            aria-hidden="true"
+          />
+          <span className="text-paper/85">{SOURCE_NAME[s.source]}</span>
+          {s.state === 'ok' && <span>{s.found} found</span>}
+          {s.state === 'not_configured' && <span>not connected — add API keys</span>}
+          {s.state === 'error' && <span>error: {s.message}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 export const Opportunities: React.FC = () => {
-  const { opportunities, setOpportunityStatus, openStudio, refreshOpportunities, keywords } = useApp();
+  const { opportunities, setOpportunityStatus, openStudio, refreshOpportunities, keywords, discoverState, runDiscover, setCurrentView } = useApp();
+  const searching = discoverState.status === 'loading';
   const [platform, setPlatform] = useState<Filter>('all');
   const [showHandled, setShowHandled] = useState(false);
   const list = useMemo(
@@ -57,22 +86,33 @@ export const Opportunities: React.FC = () => {
         title="Opportunities"
         lead={
           <>
-            Conversations matching your keywords, ranked by how worth joining they are. Tracking{' '}
-            <span className="text-paper">{keywords.length} keywords</span>. Sample data in the preview.
+            Conversations from the last week matching your{' '}
+            <button type="button" onClick={() => setCurrentView('settings')} className="text-paper underline decoration-white/25 underline-offset-4 hover:decoration-white">
+              {keywords.length} keywords
+            </button>
+            , ranked by how worth joining they are.{' '}
+            {discoverState.live ? (discoverState.ranAt && `Searched ${timeAgo(discoverState.ranAt)}.`) : 'Showing sample data until the first search finishes.'}
           </>
         }
         actions={
-          dismissedCount > 0 && (
-            <Btn variant="secondary" onClick={refreshOpportunities}>
-              <RotateCcw className="h-4 w-4" aria-hidden="true" /> Restore {dismissedCount} dismissed
+          <>
+            {dismissedCount > 0 && (
+              <Btn variant="ghost" onClick={refreshOpportunities}>
+                <RotateCcw className="h-4 w-4" aria-hidden="true" /> Restore {dismissedCount} dismissed
+              </Btn>
+            )}
+            <Btn variant="secondary" onClick={() => void runDiscover()} disabled={searching}>
+              <RefreshCw className={cx('h-4 w-4', searching && 'animate-spin')} aria-hidden="true" /> {searching ? 'Searching…' : 'Search now'}
             </Btn>
-          )
+          </>
         }
       />
 
+      <SourceBar state={discoverState} />
+
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label="Platform" className="inline-flex rounded-full p-1 ring-1 ring-white/12">
-          {(['all', 'x', 'reddit'] as Filter[]).map((f) => (
+        <div role="radiogroup" aria-label="Source" className="inline-flex rounded-full p-1 ring-1 ring-white/12">
+          {(['all', 'reddit', 'x', 'hn'] as Filter[]).map((f) => (
             <button
               key={f}
               type="button"
@@ -81,7 +121,7 @@ export const Opportunities: React.FC = () => {
               onClick={() => setPlatform(f)}
               className={cx('h-8 rounded-full px-4 text-[13px] transition-colors', platform === f ? 'bg-white text-black' : 'text-steel/75 hover:text-paper')}
             >
-              {f === 'all' ? 'All' : f === 'x' ? 'X' : 'Reddit'}
+              {f === 'all' ? 'All' : SOURCE_NAME[f]}
             </button>
           ))}
         </div>
@@ -92,15 +132,27 @@ export const Opportunities: React.FC = () => {
       </div>
 
       {list.length === 0 ? (
-        <Empty
-          title="You’re all caught up"
-          body="Every conversation has been handled or dismissed. Restore dismissed ones, or add keywords in Settings to widen the search."
-          action={
-            <Btn variant="secondary" onClick={refreshOpportunities}>
-              Restore sample feed
-            </Btn>
-          }
-        />
+        opportunities.some((o) => o.status !== 'dismissed') || dismissedCount > 0 ? (
+          <Empty
+            title="You’re all caught up"
+            body="Every conversation here has been handled or dismissed. Search again later, or add keywords in Settings to widen the search."
+            action={
+              <Btn variant="secondary" onClick={() => void runDiscover()} disabled={searching}>
+                Search now
+              </Btn>
+            }
+          />
+        ) : (
+          <Empty
+            title={searching ? 'Searching…' : 'No conversations found this week'}
+            body="Try the words your customers use when they’re stuck — “alternative to”, “any recommendations for”, or the problem itself — rather than your category name."
+            action={
+              <Btn variant="secondary" onClick={() => setCurrentView('settings')}>
+                Edit keywords
+              </Btn>
+            }
+          />
+        )
       ) : (
         <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
           <ul className="space-y-2" aria-label="Opportunities">
@@ -140,7 +192,17 @@ export const Opportunities: React.FC = () => {
                   {current.age} ago
                 </span>
               </div>
-              <p className="mt-4 text-[16px] leading-relaxed text-paper">{current.text}</p>
+              <p className="mt-4 max-h-80 overflow-y-auto whitespace-pre-line text-[16px] leading-relaxed text-paper">{current.text}</p>
+              {current.url && (
+                <a
+                  href={current.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-steel/75 underline decoration-white/20 underline-offset-4 hover:text-paper"
+                >
+                  Open on {SOURCE_NAME[current.platform]} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Tag tone="violet">{current.intent}</Tag>
                 <Tag tone="muted">matched “{current.topic}”</Tag>

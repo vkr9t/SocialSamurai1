@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type {
   AutomationRule,
   BrandProfile,
+  DiscoverResponse,
   Draft,
   InboxItem,
   NotificationItem,
@@ -10,6 +11,7 @@ import type {
   ReplyTone,
   ScheduledPost,
   SocialAccount,
+  SourceStatus,
   ViewTab,
 } from '../types';
 import {
@@ -28,6 +30,15 @@ import {
 export type AppEntry = 'signup' | 'login' | 'demo' | 'arena';
 
 export type Toast = { id: number; text: string };
+
+export interface DiscoverState {
+  status: 'idle' | 'loading' | 'done' | 'error';
+  /** True once the feed holds live results instead of sample data. */
+  live: boolean;
+  sources: SourceStatus[];
+  ranAt?: string;
+  error?: string;
+}
 
 interface AppContextType {
   currentView: ViewTab;
@@ -50,6 +61,8 @@ interface AppContextType {
   opportunities: Opportunity[];
   setOpportunityStatus: (id: string, status: Opportunity['status']) => void;
   refreshOpportunities: () => void;
+  discoverState: DiscoverState;
+  runDiscover: () => Promise<void>;
 
   drafts: Draft[];
   studioFor: string | null;
@@ -103,6 +116,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [credits, setCredits] = useState(CREDITS.start);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [discoverState, setDiscoverState] = useState<DiscoverState>({ status: 'idle', live: false, sources: [] });
+  const discovering = useRef(false);
 
   const toast = (text: string) => {
     const id = Date.now() + Math.random();
@@ -141,6 +156,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  /** Search the live sources for the current keywords and replace the feed. */
+  const runDiscover = async () => {
+    if (discovering.current) return;
+    if (!keywords.length) {
+      setDiscoverState((s) => ({ ...s, status: 'error', error: 'Add at least one keyword in Settings to search.' }));
+      return;
+    }
+    discovering.current = true;
+    setDiscoverState((s) => ({ ...s, status: 'loading', error: undefined }));
+    try {
+      const res = await fetch('/api/discover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords, profile: { product: profile.product, audience: profile.audience } }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<DiscoverResponse> & { error?: string };
+      if (!res.ok || !data.opportunities) throw new Error(data.error ?? `Search failed (${res.status})`);
+      const fresh = data.opportunities;
+      setOpportunities((prev) => {
+        // Sample data goes once live results arrive. Keep what you've already acted on:
+        // statuses carry over, and anything drafted or approved stays even if it fell out of the search.
+        const kept = discoverState.live ? prev : prev.filter((o) => o.status === 'drafted' || o.status === 'approved');
+        const byId = new Map(kept.map((o) => [o.id, o]));
+        const merged = fresh.map((o) => (byId.has(o.id) ? { ...o, status: byId.get(o.id)!.status } : o));
+        const freshIds = new Set(fresh.map((o) => o.id));
+        const carried = kept.filter((o) => !freshIds.has(o.id) && o.status !== 'new' && o.status !== 'dismissed');
+        return [...merged, ...carried];
+      });
+      setDiscoverState({ status: 'done', live: true, sources: data.sources ?? [], ranAt: data.ranAt });
+    } catch (e) {
+      setDiscoverState((s) => ({ ...s, status: 'error', error: (e as Error).message || 'Search failed' }));
+    } finally {
+      discovering.current = false;
+    }
+  };
+
+  // Search once on entering the app (after onboarding, so the keywords are set).
+  const inApp = currentView !== 'landing';
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (inApp && onboardingComplete && !autoRan.current) {
+      autoRan.current = true;
+      void runDiscover();
+    }
+  }, [inApp, onboardingComplete]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const value: AppContextType = {
     currentView,
     setCurrentView,
@@ -172,8 +233,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOpportunityStatus: (id, status) => setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status } : o))),
     refreshOpportunities: () => {
       setOpportunities((os) => os.map((o) => (o.status === 'dismissed' ? { ...o, status: 'new' } : o)));
-      toast('Sample opportunities refreshed');
+      toast('Dismissed conversations restored');
     },
+    discoverState,
+    runDiscover,
 
     drafts,
     studioFor,

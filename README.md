@@ -64,7 +64,7 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/vkr9t/SocialSamurai.git
+git clone https://github.com/vkr9t/SocialSamurai1.git
 
 # Navigate to project directory
 cd SocialSamurai
@@ -78,14 +78,24 @@ npm run dev
 
 The application will be running at `http://localhost:5173`.
 
+### Discover: live search sources
+
+`npm run dev` runs the site and the API together (`/api/discover`). Copy `.env.example` to `.env.local` to turn on more sources. Keys stay on the server.
+
+| Source | Keys needed | Notes |
+| --- | --- | --- |
+| Hacker News | none | Always on (Algolia HN Search API) |
+| Reddit | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | App-only OAuth; Reddit blocks unauthenticated search |
+| X | `X_BEARER_TOKEN` | Recent search is a paid X API product |
+
+Code: `server/discover/sources.ts` (search), `server/discover/score.ts` (rule-based scoring and the "why").
+
 ### Production Build
 
 ```bash
-# Build production bundle
+# Build, then serve the site and API on http://localhost:8787
 npm run build
-
-# Preview production build locally
-npm run preview
+npm start
 ```
 
 ---

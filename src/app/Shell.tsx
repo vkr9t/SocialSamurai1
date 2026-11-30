@@ -233,7 +233,7 @@ const Notifications: React.FC = () => {
 };
 
 export const Topbar: React.FC = () => {
-  const { currentView, profile, setCurrentView } = useApp();
+  const { currentView, profile, setCurrentView, discoverState } = useApp();
   const [drawer, setDrawer] = useState(false);
   useEffect(() => {
     if (!drawer) return;
@@ -262,8 +262,8 @@ export const Topbar: React.FC = () => {
           </button>
           <p className="text-[15px] font-medium text-paper">{TITLES[currentView]}</p>
           <span className="hidden items-center gap-2 rounded-full px-3 py-1 text-[12.5px] text-steel/75 ring-1 ring-white/12 sm:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-samurai" />
-            Preview · sample data
+            <span className={cx('h-1.5 w-1.5 rounded-full', discoverState.live ? 'bg-emerald-400' : 'bg-samurai')} />
+            {discoverState.live ? 'Live search · other pages are a preview' : 'Preview · sample data'}
           </span>
           <div className="ml-auto flex items-center gap-2">
             <Notifications />

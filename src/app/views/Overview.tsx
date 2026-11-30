@@ -12,7 +12,7 @@ export const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export const Overview: React.FC = () => {
-  const { profile, opportunities, drafts, scheduled, credits, creditsMax, anyConnected, setCurrentView, openStudio } = useApp();
+  const { profile, opportunities, drafts, scheduled, credits, creditsMax, anyConnected, setCurrentView, openStudio, discoverState } = useApp();
   const open = opportunities.filter((o) => o.status === 'new' || o.status === 'saved').sort((a, b) => b.score - a.score);
   const awaiting = drafts.filter((d) => d.status === 'awaiting');
   const approved = drafts.filter((d) => d.status === 'approved');
@@ -39,8 +39,8 @@ export const Overview: React.FC = () => {
             </h1>
             <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-steel/75">
               {open.length
-                ? `${open.length} sample conversation${open.length === 1 ? '' : 's'} worth a look. Start with the highest score.`
-                : 'You’re through every opportunity. Refresh the sample feed or create a post.'}
+                ? `${open.length} ${discoverState.live ? '' : 'sample '}conversation${open.length === 1 ? '' : 's'} worth a look. Start with the highest score.`
+                : 'You’re through every opportunity. Search again from Opportunities, or create a post.'}
             </p>
           </div>
           <Btn variant="primary" onClick={() => setCurrentView('opportunities')}>
