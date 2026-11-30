@@ -96,6 +96,17 @@ Reply Studio asks Claude (`claude-opus-5-5`) for a reply in all six tones at onc
 
 Code: `server/respond/draft.ts` (prompt and the API call).
 
+### API protection
+
+Until real accounts exist, `server/security.ts` protects the API:
+
+- **Access code:** set `ACCESS_CODE` and the app asks for it before searching or drafting (stored as an HttpOnly cookie for 30 days). `npm start` warns if it's not set.
+- **Rate limits per IP:** `RATE_DISCOVER_PER_MIN` (default 6) and `RATE_DRAFT_PER_MIN` (default 10). Behind a proxy, set `TRUST_PROXY=1`.
+- **Daily AI cap:** `DRAFT_DAILY_LIMIT` (default 200) drafts a day in total, so the Anthropic bill has a ceiling.
+- Other websites can't call the API from a browser (same-origin and JSON-only checks), bodies are capped at 32 KB, and repeat searches within 5 minutes reuse the last result.
+
+Limits live in memory, so they reset on restart and apply per server process.
+
 ### Production Build
 
 ```bash

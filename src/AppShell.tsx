@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion';
 import { useApp } from './context/AppContext';
 import { PricingDialog, Sidebar, Toasts, Topbar } from './app/Shell';
 import { ReplyStudio } from './app/ReplyStudio';
+import { UnlockGate } from './app/UnlockGate';
 import { Onboarding } from './app/Onboarding';
 import { Overview } from './app/views/Overview';
 import { Opportunities } from './app/views/Opportunities';
@@ -46,6 +47,7 @@ const AppShell: React.FC = () => {
         <ReplyStudio />
         <PricingDialog />
         <Toasts />
+        <UnlockGate />
       </div>
     </MotionConfig>
   );

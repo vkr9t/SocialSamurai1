@@ -1,30 +1,57 @@
 /**
  * The API as plain Node middleware, so the same code runs inside the Vite dev server
  * and in the production server (server/index.ts).
+ *
+ * Every /api request goes through the same checks, in this order:
+ * method -> same origin -> JSON content type -> access code -> rate limit -> body.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DiscoverRequest, DiscoverResponse } from '../src/types/index.ts';
 import { discover, parseDiscoverRequest } from './discover/index.ts';
 import type { Env } from './discover/sources.ts';
 import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
+import {
+  accessRequired,
+  checkCode,
+  clientIp,
+  hasAccess,
+  limits,
+  rateLimit,
+  refundDraftBudget,
+  sameOrigin,
+  setAccessCookie,
+  takeDraftBudget,
+  type Limit,
+} from './security.ts';
 
 const MAX_BODY = 32 * 1024;
+
+class HttpError extends Error {
+  status: number;
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let tooLarge = false;
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) {
-        reject(new Error('Request too large'));
-        req.destroy();
-      } else chunks.push(c);
+      if (size > MAX_BODY) tooLarge = true;
+      else chunks.push(c);
     });
     req.on('end', () => {
+      if (tooLarge) return reject(new HttpError(413, 'Request too large'));
       try {
         resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {});
       } catch {
-        reject(new Error('Body must be JSON'));
+        reject(new HttpError(400, 'Body must be JSON'));
       }
     });
     req.on('error', reject);
@@ -38,62 +65,110 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+/** Shared checks for POST endpoints. Throws HttpError when the request should stop here. */
+function guardPost(req: IncomingMessage, env: Env, limit: Limit, bucket: string, opts: { needsAccess: boolean }) {
+  if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
+  if (!sameOrigin(req, env)) throw new HttpError(403, 'Requests from other sites are not allowed.');
+  // A JSON content type forces a CORS preflight for cross-site browser requests, which we never answer.
+  if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new HttpError(415, 'Send JSON (Content-Type: application/json).');
+  if (opts.needsAccess && !hasAccess(req, env)) throw new HttpError(401, 'Enter the access code to use SocialSamurai.', 'locked');
+  const wait = rateLimit(`${bucket}:${clientIp(req, env)}`, limit);
+  if (wait) throw new HttpError(429, `Too many requests. Try again in ${wait} seconds.`, 'rate_limited');
+}
+
+/* Repeat searches within a few minutes reuse the last result instead of hitting the sources again. */
+const DISCOVER_TTL_MS = 5 * 60_000;
+const discoverCache = new Map<string, { at: number; value: DiscoverResponse }>();
+async function cachedDiscover(req: DiscoverRequest, env: Env): Promise<DiscoverResponse> {
+  const key = JSON.stringify([[...req.keywords].sort(), req.profile]);
+  const hit = discoverCache.get(key);
+  if (hit && Date.now() - hit.at < DISCOVER_TTL_MS) return hit.value;
+  const value = await discover(req, env);
+  if (discoverCache.size > 500) discoverCache.clear();
+  discoverCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
 /** Returns true if the request was an API request and has been handled. */
 export async function handleApi(req: IncomingMessage, res: ServerResponse, env: Env): Promise<boolean> {
   const path = (req.url ?? '').split('?')[0];
   if (!path.startsWith('/api/')) return false;
+  const L = limits(env);
 
-  if (path === '/api/health') {
-    send(res, 200, { ok: true });
-    return true;
-  }
+  try {
+    switch (path) {
+      case '/api/health':
+        send(res, 200, { ok: true });
+        return true;
 
-  if (path === '/api/discover') {
-    if (req.method !== 'POST') {
-      send(res, 405, { error: 'Use POST' });
-      return true;
-    }
-    let parsed;
-    try {
-      parsed = parseDiscoverRequest(await readJson(req));
-    } catch (e) {
-      send(res, 400, { error: (e as Error).message });
-      return true;
-    }
-    try {
-      send(res, 200, await discover(parsed, env));
-    } catch (e) {
-      console.error('[discover]', e);
-      send(res, 500, { error: 'Search failed. Try again in a moment.' });
-    }
-    return true;
-  }
+      case '/api/session':
+        send(res, 200, { locked: !hasAccess(req, env), accessRequired: accessRequired(env) });
+        return true;
 
-  if (path === '/api/draft') {
-    if (req.method !== 'POST') {
-      send(res, 405, { error: 'Use POST' });
-      return true;
-    }
-    let parsed;
-    try {
-      parsed = parseDraftRequest(await readJson(req));
-    } catch (e) {
-      send(res, 400, { error: (e as Error).message });
-      return true;
-    }
-    try {
-      send(res, 200, await draftReplies(parsed, env));
-    } catch (e) {
-      if (e instanceof NotConfiguredError) send(res, 503, { error: e.message, code: 'not_configured' });
-      else if (e instanceof DraftRefusedError) send(res, 422, { error: e.message, code: 'refused' });
-      else {
-        console.error('[draft]', e);
-        send(res, 502, { error: 'Drafting failed. Try again in a moment.' });
+      case '/api/unlock': {
+        guardPost(req, env, L.unlock, 'unlock', { needsAccess: false });
+        if (!accessRequired(env)) {
+          send(res, 200, { ok: true });
+          return true;
+        }
+        const body = (await readJson(req)) as { code?: unknown };
+        if (!checkCode(body.code, env)) throw new HttpError(401, 'That code isn’t right.', 'bad_code');
+        setAccessCookie(req, res, env);
+        send(res, 200, { ok: true });
+        return true;
       }
+
+      case '/api/discover': {
+        guardPost(req, env, L.discover, 'discover', { needsAccess: true });
+        let parsed;
+        try {
+          parsed = parseDiscoverRequest(await readJson(req));
+        } catch (e) {
+          throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
+        }
+        try {
+          send(res, 200, await cachedDiscover(parsed, env));
+        } catch (e) {
+          console.error('[discover]', e);
+          throw new HttpError(500, 'Search failed. Try again in a moment.');
+        }
+        return true;
+      }
+
+      case '/api/draft': {
+        guardPost(req, env, L.draft, 'draft', { needsAccess: true });
+        let parsed;
+        try {
+          parsed = parseDraftRequest(await readJson(req));
+        } catch (e) {
+          throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
+        }
+        if (!takeDraftBudget(env)) throw new HttpError(429, 'Today’s AI draft limit has been reached. Write this one yourself, or try again tomorrow.', 'daily_limit');
+        try {
+          send(res, 200, await draftReplies(parsed, env));
+        } catch (e) {
+          if (e instanceof NotConfiguredError) {
+            refundDraftBudget();
+            throw new HttpError(503, e.message, 'not_configured');
+          }
+          if (e instanceof DraftRefusedError) throw new HttpError(422, e.message, 'refused');
+          console.error('[draft]', e);
+          throw new HttpError(502, 'Drafting failed. Try again in a moment.');
+        }
+        return true;
+      }
+
+      default:
+        throw new HttpError(404, 'Not found');
     }
+  } catch (e) {
+    const err = e instanceof HttpError ? e : new HttpError(500, 'Server error');
+    if (!(e instanceof HttpError)) console.error('[api]', e);
+    if (err.status === 429) {
+      const secs = /in (\d+) seconds/.exec(err.message)?.[1];
+      if (secs) res.setHeader('Retry-After', secs);
+    }
+    send(res, err.status, { error: err.message, ...(err.code && { code: err.code }) });
     return true;
   }
-
-  send(res, 404, { error: 'Not found' });
-  return true;
 }

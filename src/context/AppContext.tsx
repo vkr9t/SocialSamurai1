@@ -75,6 +75,9 @@ interface AppContextType {
 
   drafts: Draft[];
   draftJobs: Record<string, DraftJob>;
+  /** The server wants an access code before it answers. */
+  locked: boolean;
+  unlock: (code: string) => Promise<string | null>;
   /** Ask the AI for replies in all six tones; returns them, or null on failure. */
   requestDrafts: (opportunityId: string) => Promise<DraftResponse['drafts'] | null>;
   studioFor: string | null;
@@ -131,6 +134,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [discoverState, setDiscoverState] = useState<DiscoverState>({ status: 'idle', live: false, sources: [] });
   const discovering = useRef(false);
   const [draftJobs, setDraftJobs] = useState<Record<string, DraftJob>>({});
+  const [locked, setLocked] = useState(false);
+
+  /** Returns an error message, or null when unlocked. */
+  const unlock = async (code: string): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) return data.error ?? 'Couldn’t unlock. Try again.';
+      setLocked(false);
+      void runDiscover();
+      return null;
+    } catch {
+      return 'Couldn’t reach the server.';
+    }
+  };
   const personality = PERSONALITIES.find((p) => p.key === profile.personality);
 
   const requestDrafts = async (id: string) => {
@@ -153,6 +171,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }),
       });
       const data = (await res.json().catch(() => ({}))) as Partial<DraftResponse> & { error?: string; code?: string };
+      if (data.code === 'locked') setLocked(true);
       if (!res.ok || !data.drafts) {
         setDraftJobs((j) => ({ ...j, [id]: { status: 'error', error: data.error ?? `Drafting failed (${res.status})`, notConfigured: data.code === 'not_configured' } }));
         return null;
@@ -218,7 +237,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ keywords, profile: { product: profile.product, audience: profile.audience } }),
       });
-      const data = (await res.json().catch(() => ({}))) as Partial<DiscoverResponse> & { error?: string };
+      const data = (await res.json().catch(() => ({}))) as Partial<DiscoverResponse> & { error?: string; code?: string };
+      if (data.code === 'locked') setLocked(true);
       if (!res.ok || !data.opportunities) throw new Error(data.error ?? `Search failed (${res.status})`);
       const fresh = data.opportunities;
       setOpportunities((prev) => {
@@ -288,6 +308,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     drafts,
     draftJobs,
     requestDrafts,
+    locked,
+    unlock,
     studioFor,
     openStudio: (id) => setStudioFor(id),
     closeStudio: () => setStudioFor(null),
