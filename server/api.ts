@@ -5,6 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { discover, parseDiscoverRequest } from './discover/index.ts';
 import type { Env } from './discover/sources.ts';
+import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
 
 const MAX_BODY = 32 * 1024;
 
@@ -64,6 +65,31 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
     } catch (e) {
       console.error('[discover]', e);
       send(res, 500, { error: 'Search failed. Try again in a moment.' });
+    }
+    return true;
+  }
+
+  if (path === '/api/draft') {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'Use POST' });
+      return true;
+    }
+    let parsed;
+    try {
+      parsed = parseDraftRequest(await readJson(req));
+    } catch (e) {
+      send(res, 400, { error: (e as Error).message });
+      return true;
+    }
+    try {
+      send(res, 200, await draftReplies(parsed, env));
+    } catch (e) {
+      if (e instanceof NotConfiguredError) send(res, 503, { error: e.message, code: 'not_configured' });
+      else if (e instanceof DraftRefusedError) send(res, 422, { error: e.message, code: 'refused' });
+      else {
+        console.error('[draft]', e);
+        send(res, 502, { error: 'Drafting failed. Try again in a moment.' });
+      }
     }
     return true;
   }

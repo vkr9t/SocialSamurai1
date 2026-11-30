@@ -90,6 +90,12 @@ The application will be running at `http://localhost:5173`.
 
 Code: `server/discover/sources.ts` (search), `server/discover/score.ts` (rule-based scoring and the "why").
 
+### Respond: AI reply drafts
+
+Reply Studio asks Claude (`claude-opus-5-5`) for a reply in all six tones at once, using the thread and your brand profile, plus a one-line note on whether mentioning your product fits. Set `ANTHROPIC_API_KEY` in `.env.local`. Without it, Reply Studio says so and you write the reply yourself. Nothing is ever posted automatically.
+
+Code: `server/respond/draft.ts` (prompt and the API call).
+
 ### Production Build
 
 ```bash

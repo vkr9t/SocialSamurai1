@@ -25,14 +25,18 @@ const restyle = (base: string, tone: ReplyTone, n: number): string => {
 };
 
 export const ReplyStudio: React.FC = () => {
-  const { studioFor, closeStudio, opportunities, drafts, saveDraft, approveDraft, discardDraft, profile, anyConnected } = useApp();
+  const { studioFor, closeStudio, opportunities, drafts, saveDraft, approveDraft, discardDraft, profile, anyConnected, draftJobs, requestDrafts } = useApp();
   const o = opportunities.find((x) => x.id === studioFor);
   const existing = drafts.find((d) => d.opportunityId === studioFor);
-  const firstTone = useMemo<ReplyTone>(() => (o ? (Object.keys(o.drafts)[0] as ReplyTone) : 'Helpful'), [o]);
+  const firstTone = useMemo<ReplyTone>(() => ((o && (Object.keys(o.drafts)[0] as ReplyTone | undefined)) ?? 'Helpful'), [o]);
   const [tone, setTone] = useState<ReplyTone>('Helpful');
   const [text, setText] = useState('');
   const [round, setRound] = useState(0);
   const personality = PERSONALITIES.find((p) => p.key === profile.personality);
+  const job = studioFor ? draftJobs[studioFor] : undefined;
+  const drafting = job?.status === 'loading';
+  /** Sample conversations ship with prepared drafts; everything else is drafted by the AI. */
+  const isSample = !!o && Object.keys(o.drafts).length > 0 && !o.draftAdvice;
 
   useEffect(() => {
     if (!o) return;
@@ -40,7 +44,15 @@ export const ReplyStudio: React.FC = () => {
     setTone(t);
     setText(existing?.text ?? o.drafts[t] ?? restyle(o.drafts[firstTone] ?? '', t, 0));
     setRound(0);
+    // Live results arrive without drafts: ask for them as soon as the studio opens.
+    if (!existing && Object.keys(o.drafts).length === 0) void requestDrafts(o.id);
   }, [studioFor]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When AI drafts land, fill the box, unless you've already started writing.
+  const aiDrafts = o?.draftAdvice ? o.drafts : undefined;
+  useEffect(() => {
+    if (aiDrafts?.[tone]) setText((cur) => (cur.trim() ? cur : (aiDrafts[tone] ?? '')));
+  }, [aiDrafts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!o) return null;
 
@@ -50,15 +62,18 @@ export const ReplyStudio: React.FC = () => {
     setRound(0);
     setText(o.drafts[t] ?? restyle(base, t, 0));
   };
-  const regenerate = () => {
-    const n = round + 1;
-    setRound(n);
-    setText(restyle(o.drafts[tone] ?? base, tone, n));
+  const regenerate = async () => {
+    if (isSample) {
+      const n = round + 1;
+      setRound(n);
+      setText(restyle(o.drafts[tone] ?? base, tone, n));
+      return;
+    }
+    const fresh = await requestDrafts(o.id);
+    if (fresh) setText(fresh[tone]);
   };
   const approved = existing?.status === 'approved' && existing.text === text;
   const limit = o.platform === 'x' ? 280 : 10000;
-  /** Live results arrive without drafts until AI drafting is connected. */
-  const hasSuggestions = Object.keys(o.drafts).length > 0;
 
   return (
     <Dialog open={!!studioFor} onClose={closeStudio} title="Reply Studio" wide>
@@ -85,6 +100,12 @@ export const ReplyStudio: React.FC = () => {
               <li>Personality: {personality?.name ?? '—'}</li>
             </ul>
           </div>
+          {o.draftAdvice && (
+            <div className="mt-3 rounded-2xl p-4 ring-1 ring-samurai/30">
+              <p className="text-[13px] font-medium text-paper">Should you mention {profile.brand}?</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-steel/75">{o.draftAdvice}</p>
+            </div>
+          )}
         </div>
 
         <div>
@@ -115,16 +136,32 @@ export const ReplyStudio: React.FC = () => {
             rows={7}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={hasSuggestions ? undefined : 'Write your reply. AI drafts in your brand voice are coming next.'}
-            className={cx(inputCls, 'resize-y leading-relaxed')}
+            placeholder={drafting ? 'Drafting in your voice…' : 'Write your reply.'}
+            aria-busy={drafting}
+            className={cx(inputCls, 'resize-y leading-relaxed', drafting && !text && 'animate-pulse')}
           />
+          {job?.status === 'error' && (
+            <p className="mt-2 text-[12.5px] leading-relaxed text-paper" role="alert">
+              {job.error}{' '}
+              {!job.notConfigured && (
+                <button type="button" onClick={() => void regenerate()} className="underline underline-offset-4">
+                  Try again
+                </button>
+              )}
+            </p>
+          )}
           <div className="mt-2 flex items-center justify-between text-[12.5px]">
-            {hasSuggestions ? (
-              <button type="button" onClick={regenerate} className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper">
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Regenerate
-              </button>
+            {job?.notConfigured ? (
+              <span className="text-steel/55">AI drafts are off — write your own</span>
             ) : (
-              <span className="text-steel/55">No AI draft yet for live results</span>
+              <button
+                type="button"
+                onClick={() => void regenerate()}
+                disabled={drafting}
+                className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper disabled:opacity-60"
+              >
+                <RefreshCw className={cx('h-3.5 w-3.5', drafting && 'animate-spin')} aria-hidden="true" /> {drafting ? 'Drafting…' : 'Regenerate'}
+              </button>
             )}
             <span className={cx('tabular-nums', text.length > limit ? 'text-paper' : 'text-steel/55')}>
               {text.length}

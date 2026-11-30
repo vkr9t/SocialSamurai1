@@ -4,6 +4,7 @@ import type {
   BrandProfile,
   DiscoverResponse,
   Draft,
+  DraftResponse,
   InboxItem,
   NotificationItem,
   Opportunity,
@@ -26,6 +27,7 @@ import {
   INITIAL_RULES,
   INITIAL_SCHEDULED,
 } from '../data/mockData';
+import { PERSONALITIES } from '../components/Site/content';
 
 export type AppEntry = 'signup' | 'login' | 'demo' | 'arena';
 
@@ -38,6 +40,13 @@ export interface DiscoverState {
   sources: SourceStatus[];
   ranAt?: string;
   error?: string;
+}
+
+export interface DraftJob {
+  status: 'loading' | 'error';
+  error?: string;
+  /** True when the server has no API key, so retrying won't help. */
+  notConfigured?: boolean;
 }
 
 interface AppContextType {
@@ -65,6 +74,9 @@ interface AppContextType {
   runDiscover: () => Promise<void>;
 
   drafts: Draft[];
+  draftJobs: Record<string, DraftJob>;
+  /** Ask the AI for replies in all six tones; returns them, or null on failure. */
+  requestDrafts: (opportunityId: string) => Promise<DraftResponse['drafts'] | null>;
   studioFor: string | null;
   openStudio: (opportunityId: string) => void;
   closeStudio: () => void;
@@ -118,6 +130,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [discoverState, setDiscoverState] = useState<DiscoverState>({ status: 'idle', live: false, sources: [] });
   const discovering = useRef(false);
+  const [draftJobs, setDraftJobs] = useState<Record<string, DraftJob>>({});
+  const personality = PERSONALITIES.find((p) => p.key === profile.personality);
+
+  const requestDrafts = async (id: string) => {
+    const o = opportunities.find((x) => x.id === id);
+    if (!o || draftJobs[id]?.status === 'loading') return null;
+    setDraftJobs((j) => ({ ...j, [id]: { status: 'loading' } }));
+    try {
+      const res = await fetch('/api/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          opportunity: { platform: o.platform, text: o.text, author: o.author, community: o.community, intent: o.intent, topic: o.topic },
+          profile: {
+            brand: profile.brand,
+            product: profile.product,
+            audience: profile.audience,
+            voice: profile.voice,
+            personality: personality ? `${personality.name}: ${personality.description}` : '',
+          },
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<DraftResponse> & { error?: string; code?: string };
+      if (!res.ok || !data.drafts) {
+        setDraftJobs((j) => ({ ...j, [id]: { status: 'error', error: data.error ?? `Drafting failed (${res.status})`, notConfigured: data.code === 'not_configured' } }));
+        return null;
+      }
+      setOpportunities((os) => os.map((x) => (x.id === id ? { ...x, drafts: data.drafts!, draftAdvice: data.advice } : x)));
+      setDraftJobs(({ [id]: _done, ...rest }) => rest);
+      return data.drafts;
+    } catch {
+      setDraftJobs((j) => ({ ...j, [id]: { status: 'error', error: 'Couldn’t reach the server.' } }));
+      return null;
+    }
+  };
 
   const toast = (text: string) => {
     const id = Date.now() + Math.random();
@@ -239,6 +286,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     runDiscover,
 
     drafts,
+    draftJobs,
+    requestDrafts,
     studioFor,
     openStudio: (id) => setStudioFor(id),
     closeStudio: () => setStudioFor(null),

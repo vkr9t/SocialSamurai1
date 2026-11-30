@@ -38,6 +38,8 @@ export interface Opportunity {
   signals: Signals;
   why: string;
   drafts: Partial<Record<ReplyTone, string>>;
+  /** AI note on whether to mention the product in this thread */
+  draftAdvice?: string;
   status: 'new' | 'saved' | 'drafted' | 'approved' | 'dismissed';
 }
 
@@ -113,6 +115,17 @@ export interface DiscoverResponse {
   opportunities: Opportunity[];
   sources: SourceStatus[];
   ranAt: string;
+}
+
+export interface DraftRequest {
+  opportunity: Pick<Opportunity, 'platform' | 'text' | 'author' | 'community' | 'intent' | 'topic'>;
+  profile: { brand: string; product: string; audience: string; voice: string; personality: string };
+}
+
+export interface DraftResponse {
+  drafts: Record<ReplyTone, string>;
+  /** One line for the writer: whether to mention the product here, and why. */
+  advice: string;
 }
 
 export interface AutomationRule {
