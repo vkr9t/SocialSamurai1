@@ -5,7 +5,7 @@ Run after adding Japanese text to src/components/Site:
     pip install fonttools brotli
     python3 scripts/subset-jp-font.py
 """
-import glob, os, re
+import glob, os, re, tempfile
 from fontTools.ttLib import TTFont
 from fontTools import subset
 from fontTools.merge import Merger
@@ -33,7 +33,7 @@ for i, block in enumerate(re.findall(r'@font-face\s*{[^}]*}', css)):
     sub.populate(unicodes=hit)
     sub.subset(font)
     font.flavor = None
-    out = f'/tmp/jp_part{i}.ttf'
+    out = os.path.join(tempfile.gettempdir(), f'jp_part{i}.ttf')
     font.save(out)
     parts.append(out)
 merged = Merger().merge(parts)

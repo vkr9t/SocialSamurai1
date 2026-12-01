@@ -37,13 +37,13 @@ const LineChart: React.FC = () => {
         {WEEKS.map((w, i) => (
           <text key={w} x={pts[i].x} y={H - 7} textAnchor="middle" fontSize="10" fill="rgb(229 229 229 / 0.5)">{w}</text>
         ))}
-        <path d={`${line} L${pts.at(-1)!.x},${H - p.b} L${pts[0].x},${H - p.b} Z`} fill="rgb(139 92 246 / 0.14)" />
-        <path d={line} fill="none" stroke="#8B5CF6" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <path d={`${line} L${pts.at(-1)!.x},${H - p.b} L${pts[0].x},${H - p.b} Z`} fill="rgb(118 40 255 / 0.14)" />
+        <path d={line} fill="none" stroke="#7628FF" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         <text x={pts.at(-1)!.x - 6} y={pts.at(-1)!.y - 10} textAnchor="end" fontSize="11" fontWeight="600" fill="#fff">{REPLIES.at(-1)}</text>
         {hover !== null && (
           <g>
             <line x1={pts[hover].x} x2={pts[hover].x} y1={p.t} y2={H - p.b} stroke="rgb(255 255 255 / 0.25)" strokeDasharray="3 3" />
-            <circle cx={pts[hover].x} cy={pts[hover].y} r="5" fill="#8B5CF6" stroke="#1a1a1a" strokeWidth="2" />
+            <circle cx={pts[hover].x} cy={pts[hover].y} r="5" fill="#7628FF" stroke="#1a1a1a" strokeWidth="2" />
           </g>
         )}
         {pts.map((q, i) => (

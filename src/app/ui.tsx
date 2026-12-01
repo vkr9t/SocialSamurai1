@@ -21,7 +21,7 @@ export const Btn: React.FC<BtnProps> = ({ variant = 'secondary', size = 'md', cl
     className={cx(
       'inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-semibold transition-[background-color,box-shadow,color,border-color] duration-200 active:translate-y-px disabled:pointer-events-none disabled:opacity-40',
       size === 'sm' ? 'h-8 px-3.5 text-[13px]' : 'h-10 px-4.5 text-[14px]',
-      variant === 'primary' && 'bg-white text-black hover:shadow-[0_0_0_3px_rgb(139_92_246/0.35)]',
+      variant === 'primary' && 'bg-white text-black hover:shadow-[0_0_0_3px_rgb(118_40_255/0.35)]',
       variant === 'accent' && 'bg-deep text-white hover:bg-[#6a2fd0]',
       variant === 'secondary' && 'text-paper ring-1 ring-inset ring-white/15 hover:bg-white/[0.05] hover:ring-white/30',
       variant === 'ghost' && 'text-steel/80 hover:bg-white/[0.05] hover:text-paper',
@@ -133,7 +133,7 @@ export const ScoreDial: React.FC<{ score: number; size?: number }> = ({ score, s
     <span className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }} aria-label={`Score ${score} of 100`}>
       <svg viewBox="0 0 44 44" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
         <circle cx="22" cy="22" r={r} fill="none" stroke="rgb(255 255 255 / 0.1)" strokeWidth="3" />
-        <circle cx="22" cy="22" r={r} fill="none" stroke="#8B5CF6" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} />
+        <circle cx="22" cy="22" r={r} fill="none" stroke="#7628FF" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} />
       </svg>
       <span className="relative text-[13px] font-semibold tabular-nums text-paper">{score}</span>
     </span>

@@ -126,7 +126,7 @@ export const Opportunities: React.FC = () => {
           ))}
         </div>
         <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-[13px] text-steel/75">
-          <input type="checkbox" checked={showHandled} onChange={(e) => setShowHandled(e.target.checked)} className="h-4 w-4 accent-[#8B5CF6]" />
+          <input type="checkbox" checked={showHandled} onChange={(e) => setShowHandled(e.target.checked)} className="h-4 w-4 accent-[#7628FF]" />
           Show approved
         </label>
       </div>

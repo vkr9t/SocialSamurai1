@@ -14,21 +14,54 @@ Two halves, one design system ("Steel & Ink"):
   Noto Serif JP 600 for kanji accents — subset to the glyphs used
   (`public/fonts/samurai-jp.woff2`). After adding Japanese text, re-run
   `python3 scripts/subset-jp-font.py`.
-- **Color:** pure black page, `#1A1A1A` surfaces, white/steel text, Samurai Purple
-  `#8B5CF6` for active states and glow, Deep Purple `#5B21B6` for depth. Primary
+- **Color:** near-black page `#050505`, `#1A1A1A` surfaces, white/steel text, Samurai Purple
+  `#7628FF` for active states and glow, Deep Purple `#32105F` for depth. Primary
   actions are white; purple is an accent, never a background wash.
 - Tokens live in `@theme` in `src/index.css`. Don't introduce colors outside that set.
 
 ## Marketing site
 
-| File | Sections |
+The homepage tells one story around the Ronin, in this order:
+
+| # | Section | File |
+|---|---|---|
+| 1 | **The Ronin**: the realistic artwork in a pinned 3D scene; scrolling sheathes a 3D katana (reverses when you scroll up) | `Hero.tsx`, `ronin/` |
+| 2 | **The mission**: "Are you part of the conversation?", words light up, drifting thread fragments | `Discover.tsx` (`Manifesto`) |
+| 3 | **The hunt**: live keyword demo with sample conversations | `Discover.tsx` (`Radar`) |
+| 4 | **The strategy**: the five signals and their real weights on a holographic panel | `Story.tsx` (`Strategy`) |
+| 5 | **The response**: "The AI draws. You decide." | `Command.tsx` (`Approval`) |
+| 6 | **The command center**: the real workspace views rendered live (inert, sample data), then the five-step loop | `Story.tsx` (`CommandCenter`) |
+| 7 | **Choose your Samurai**: six Ronin spirits, one per personality — the open card is the live 3D Ronin in its colour, the others are re-hued stills; then the capability spec sheet and Arena | `Command.tsx`, `ronin/spirits.ts` |
+| 8 | **Pricing** and FAQ | `Command.tsx` |
+| 9 | **Back to the Ronin**: "Your next conversation starts here." Hovering or focusing "Enter the Dojo" lifts the katana back out of its scabbard | `Command.tsx` (`FinalCall`) |
+
+`Header.tsx` (fixed header, mobile menu), `content.ts` (copy, prices, sample data) and `kit.tsx`
+(wrapper, logo, section opener, tags) are shared.
+
+### The 3D Ronin (`src/components/Site/ronin/`)
+
+| File | Role |
 |---|---|
-| `Header.tsx` | Fixed header, active-section dot, full-screen mobile menu |
-| `Hero.tsx` | Guideline Samurai, blade-cut headline reveal, side rails |
-| `Discover.tsx` | Scroll-lit manifesto, live keyword demo, pinned horizontal workflow |
-| `Command.tsx` | Personality banners, approval split, capability spec sheet, Arena, pricing, FAQ, final call, footer |
-| `content.ts` | Copy, prices, sample conversations, personalities, capabilities, FAQ |
-| `kit.tsx` | Wrapper, logo, section opener, status tags |
+| `timeline.ts` | The sequence as pure functions of progress: stages, body poses, camera shots, light. Deterministic, so scrolling back reverses it exactly. |
+| `actor.ts` | The interface both Ronins implement. |
+| `artRonin.ts` | Today's Ronin: the artwork on a gently curved plane in 3D space, floating slowly, with purple fire from his eyes and a 3D katana. Art landmarks (eyes, drawn blade, hip sword) are in `ART_POINTS`, measured from the image. |
+| `eyeFire.ts` | The eye fire: a hot core on each slit, three flame tongues fanning from the outer corner (noise shader: licking edges, torn tips), a soft glow under them, and embers that float away. All GPU-animated. |
+| `spirits.ts` | The six personality spirits: colour, pre-rendered artwork (`public/brand/spirits/`), fire temperament and camera framing. |
+| `swordPath.ts` | The katana's motion as pure math: a spline swing to a calm turn with the tip lined up, then a straight slide into the scabbard; monotone-cubic timing so it never jerks. The scene also smooths scroll input with a critically damped spring. |
+| `katana.ts` | The 3D katana and saya: curved blade, purple energy shader, guard, wrapped handle. |
+| `glb.ts` | Plays an artist's rigged GLB instead, if one is ever added, by scrubbing its `Hold`/`Sheath`/`Rest` clips. Spec: `docs/RONIN_MODEL.md`. |
+| `scene.ts` | Renderer, lights, environment, particles, brand crescent, camera, adaptive render loop. Loaded on demand. |
+| `capability.ts` | Picks a tier: `high`, `lite` (phones/tablets/modest laptops) or `static` (2D art). Force with `?ronin=high\|lite\|static`. |
+| `RoninCanvas.tsx` | React wrapper: lazy-loads three.js, renders only while on screen, disposes on unmount, falls back to the art. |
+
+**The hero is the artwork in 3D.** The realistic Ronin art is rendered in a three.js scene with a
+real 3D katana; the camera, particles and sword give it depth. If `ART.roninModel` is set to a rigged
+GLB, that character replaces the artwork. If anything fails to load, the plain artwork shows.
+
+Performance rules for the 3D scene: three.js is a separate chunk loaded after first paint; nothing
+renders while the canvas is off screen; `lite` uses no antialiasing, ≤1.25× resolution and fewer
+particles; resolution drops automatically if frames run slow; `prefers-reduced-motion` gets one
+still frame and no pinned scroll; Save-Data, no WebGL2 or very low memory get the artwork.
 
 ## Workspace
 
@@ -65,8 +98,16 @@ These apply to both halves and are enforced by the QA suite:
 
 ## Assets
 
-`public/brand/samurai.webp` and `samurai-640.webp` come from the brand-guidelines
-artwork, upscaled 2× from a 530px crop. Replacing them with a high-resolution export
+**Image pipeline.** The art was painted at ~530 px. `scripts/upscale-ronin.py` reconstructs it ×4
+with Real-ESRGAN (ONNX, runs on CPU) into the 2120 px master `public/brand/samurai-hq.webp`, and
+`scripts/make-spirits.py` renders the six spirit images in `public/brand/spirits/` (2120 px and
+1060 px) by recolouring only the purple glow in OKLab — armour and highlights stay neutral. Re-run
+both if the artwork changes.
+
+The hero's 3D scene uses the artwork below (`ART_POINTS` in `ronin/artRonin.ts` marks where his hand,
+blade and hip sword are, so re-measure them if the art changes). An optional fully rigged model can
+go in `public/models/ronin.glb` (see `docs/RONIN_MODEL.md`). `public/brand/samurai.webp` and `samurai-640.webp` come from the
+brand-guidelines artwork, upscaled 2× from a 530px crop, and are the static fallback. Replacing them with a high-resolution export
 needs no code changes. `samurai-helm.webp` is the avatar crop; `logo.*` and `mark.*`
 are the approved logo with transparency restored.
 
@@ -75,4 +116,5 @@ are the approved logo with transparency restored.
 - Privacy policy and terms pages (the footer says they're coming).
 - Footer social links.
 - A demo video — "Watch the demo" currently opens the preview.
+- Optional: a fully rigged Ronin GLB (`docs/RONIN_MODEL.md`) so his whole body moves, not just the sword.
 - Real X and Reddit OAuth, replacing the simulated connection.

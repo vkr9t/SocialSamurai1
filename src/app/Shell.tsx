@@ -100,7 +100,7 @@ const NavList: React.FC<{ onNavigate?: () => void }> = ({ onNavigate }) => {
                       on ? 'bg-white/[0.07] text-paper' : 'text-steel/70 hover:bg-white/[0.04] hover:text-paper'
                     )}
                   >
-                    {on && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-samurai shadow-[0_0_10px_rgb(139_92_246/0.9)]" />}
+                    {on && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-samurai shadow-[0_0_10px_rgb(118_40_255/0.9)]" />}
                     <Icon className={cx('h-[18px] w-[18px]', on ? 'text-paper' : 'text-steel/55 group-hover:text-steel')} aria-hidden="true" />
                     <span className="flex-1">{label}</span>
                     {!!count && <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11.5px] tabular-nums text-steel">{count}</span>}
@@ -194,7 +194,7 @@ const Notifications: React.FC = () => {
         className="relative flex h-10 w-10 items-center justify-center rounded-full text-steel/80 ring-1 ring-white/10 hover:text-paper hover:ring-white/25"
       >
         <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-        {unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-samurai shadow-[0_0_8px_rgb(139_92_246)]" />}
+        {unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-samurai shadow-[0_0_8px_rgb(118_40_255)]" />}
       </button>
       <AnimatePresence>
         {open && (

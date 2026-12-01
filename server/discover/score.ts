@@ -4,6 +4,7 @@
  */
 import type { DiscoverRequest, Intent, Opportunity, Signals } from '../../src/types/index.ts';
 import type { RawPost } from './sources.ts';
+import { WEIGHTS } from '../../src/shared/scoring.ts';
 
 const INTENT_RULES: { intent: Intent; score: number; test: RegExp; reason: string }[] = [
   {
@@ -56,7 +57,6 @@ export function ageLabel(d: Date, now = Date.now()): string {
   return `${Math.round(h / 24)}d`;
 }
 
-const WEIGHTS: Signals = { relevance: 0.1, intent: 0.4, fit: 0.25, engagement: 0.1, recency: 0.15 };
 
 /** A sentence that asks for something, rather than just mentioning it. */
 const REQUEST =

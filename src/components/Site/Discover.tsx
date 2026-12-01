@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionValue, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { Check, Plus, X as XIcon } from 'lucide-react';
-import { MANIFESTO, RADAR_POOL, RADAR_SUGGESTIONS, RadarPost, STEPS } from './content';
+import { MANIFESTO, RADAR_POOL, RADAR_SUGGESTIONS, RadarPost } from './content';
 import { Opener, Tag, Wrap } from './kit';
 
 /* ================================================================== */
@@ -17,21 +17,54 @@ const Word: React.FC<{ word: string; progress: MotionValue<number>; range: [numb
   );
 };
 
+/** Fragments of the kinds of threads SocialSamurai looks for, drifting at three depths. */
+const DRIFT = [
+  { text: 'any recommendations for…', x: '6%', y: '12%', depth: 0 },
+  { text: 'alternative to', x: '72%', y: '8%', depth: 1 },
+  { text: 'is there a tool that', x: '58%', y: '62%', depth: 2 },
+  { text: 'what do you use for', x: '14%', y: '70%', depth: 1 },
+  { text: 'tired of doing this by hand', x: '80%', y: '40%', depth: 0 },
+  { text: 'switching from', x: '36%', y: '88%', depth: 2 },
+];
+
+const Fragment: React.FC<{ f: (typeof DRIFT)[number]; progress: MotionValue<number> }> = ({ f, progress }) => {
+  const span = [60, 120, 200][f.depth];
+  const y = useTransform(progress, (v) => (0.5 - v) * span);
+  return (
+    <motion.span
+      style={{ y, left: f.x, top: f.y, fontSize: [13, 15, 18][f.depth] }}
+      className={`absolute whitespace-nowrap rounded-full px-3 py-1 ring-1 ring-white/[0.07] ${['text-steel/20 blur-[1.5px]', 'text-steel/25 blur-[0.5px]', 'text-steel/35'][f.depth]}`}
+    >
+      {f.text}
+    </motion.span>
+  );
+};
+
 export const Manifesto: React.FC = () => {
   const ref = useRef<HTMLParagraphElement>(null);
+  const section = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.5'] });
+  const { scrollYProgress: pass } = useScroll({ target: section, offset: ['start end', 'end start'] });
   const words = MANIFESTO.split(' ');
   return (
-    <section aria-labelledby="manifesto-h" className="relative py-28 sm:py-40">
-      <Wrap>
+    <section ref={section} aria-labelledby="manifesto-h" className="relative overflow-hidden py-28 sm:py-40">
+      {!reduce && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden md:block">
+          {DRIFT.map((f) => (
+            <Fragment key={f.text} f={f} progress={pass} />
+          ))}
+        </div>
+      )}
+      <Wrap className="relative">
         <h2 id="manifesto-h" className="flex items-center gap-3 text-[14px] text-steel/70">
           <span className="si-jp text-[20px] text-samurai" lang="ja">
             聞
           </span>
-          Your audience is already talking.
+          Your customers are already talking.
         </h2>
-        <p ref={ref} className="si-d-med mt-8 max-w-[30ch] text-[clamp(1.7rem,1rem+2.6vw,3.6rem)] leading-[1.14] text-paper">
+        <p className="si-d mt-8 max-w-[18ch] text-[clamp(2.2rem,1.2rem+4vw,5rem)] leading-[1] text-paper">Are you part of the conversation?</p>
+        <p ref={ref} className="si-d-med mt-10 max-w-[34ch] text-[clamp(1.25rem,0.9rem+1.4vw,2.2rem)] leading-[1.25] text-paper">
           {reduce
             ? MANIFESTO
             : words.map((w, i) => <Word key={i} word={w} progress={scrollYProgress} range={[i / words.length, (i + 1) / words.length]} />)}
@@ -203,100 +236,6 @@ export const Radar: React.FC = () => {
         </div>
         <p className="mt-5 text-[13px] text-steel/60">Sample conversations, written for this demo. Scores are illustrative.</p>
       </Wrap>
-    </section>
-  );
-};
-
-/* ================================================================== */
-/* Workflow — horizontal scroll on large screens                       */
-/* ================================================================== */
-
-const StepPanel: React.FC<{ i: number }> = ({ i }) => {
-  const s = STEPS[i];
-  return (
-    <article className="relative flex h-full flex-col justify-between rounded-[32px] bg-charcoal p-7 ring-1 ring-white/[0.06] sm:p-10">
-      <div className="flex items-start justify-between gap-6">
-        <span className="text-[14px] tabular-nums text-steel/65">
-          Step {i + 1} of {STEPS.length}
-        </span>
-        <span className="text-[13px] text-steel/60">{s.reading}</span>
-      </div>
-      <p className="si-jp my-8 text-[clamp(4.5rem,3rem+6vw,9rem)] leading-none text-paper/95" lang="ja" aria-hidden="true">
-        {s.kanji}
-      </p>
-      <div>
-        <h3 className="si-d si-m text-paper">{s.title}</h3>
-        <p className="mt-3 max-w-[38ch] text-[16px] leading-relaxed text-steel/75">{s.body}</p>
-      </div>
-    </article>
-  );
-};
-
-export const Workflow: React.FC = () => {
-  const reduce = useReducedMotion();
-  const track = useRef<HTMLDivElement>(null);
-  const rail = useRef<HTMLOListElement>(null);
-  const [distance, setDistance] = useState(0);
-  useEffect(() => {
-    const measure = () => {
-      if (!rail.current) return;
-      const pad = Math.max(48, (window.innerWidth - 1320) / 2 + 48);
-      setDistance(Math.max(0, rail.current.scrollWidth - window.innerWidth + pad));
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
-  const { scrollYProgress } = useScroll({ target: track, offset: ['start start', 'end end'] });
-  const x = useTransform(scrollYProgress, [0.05, 0.95], [0, -distance]);
-  const bar = useTransform(scrollYProgress, [0, 1], ['0%', '100%']);
-
-  const heading = (
-    <Opener
-      kanji="道"
-      meaning="The way"
-      id="hiw-h"
-      title="Five moves. One discipline."
-      lead="From the first sign of a relevant conversation to knowing which replies worked."
-    />
-  );
-
-  return (
-    <section id="how-it-works" aria-labelledby="hiw-h" className="relative border-t si-line">
-      {/* Stacked layout: phones, tablets and reduced motion */}
-      <div className={reduce ? 'block py-28' : 'block py-28 lg:hidden'}>
-        <Wrap>
-          {heading}
-          <ol className="mt-12 grid gap-4 md:grid-cols-2">
-            {STEPS.map((s, i) => (
-              <li key={s.key} className="min-h-[340px]">
-                <StepPanel i={i} />
-              </li>
-            ))}
-          </ol>
-        </Wrap>
-      </div>
-
-      {/* Pinned horizontal layout */}
-      {!reduce && (
-        <div ref={track} className="relative hidden h-[360vh] lg:block">
-          <div className="sticky top-0 flex h-screen flex-col justify-center overflow-hidden pt-[68px]">
-            <Wrap>{heading}</Wrap>
-            <motion.ol ref={rail} style={{ x }} className="mt-12 flex w-max gap-5 pl-[max(3rem,calc((100vw-1320px)/2+3rem))]">
-              {STEPS.map((s, i) => (
-                <li key={s.key} className="h-[min(52vh,470px)] w-[min(46vw,620px)]">
-                  <StepPanel i={i} />
-                </li>
-              ))}
-            </motion.ol>
-            <Wrap className="mt-10">
-              <div className="h-px w-full bg-white/10">
-                <motion.div style={{ width: bar }} className="h-px bg-samurai shadow-[0_0_12px_rgb(139_92_246/0.9)]" />
-              </div>
-            </Wrap>
-          </div>
-        </div>
-      )}
     </section>
   );
 };

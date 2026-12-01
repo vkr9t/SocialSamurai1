@@ -2,7 +2,8 @@ import React from 'react';
 import { MotionConfig } from 'framer-motion';
 import { Header } from './Header';
 import { Hero } from './Hero';
-import { Manifesto, Radar, Workflow } from './Discover';
+import { Manifesto, Radar } from './Discover';
+import { CommandCenter, Strategy } from './Story';
 import { Approval, Arena, Faq, FinalCall, Footer, Personalities, Pricing, SpecSheet } from './Command';
 
 /**
@@ -20,16 +21,26 @@ export const MarketingSite: React.FC = () => (
       </a>
       <Header />
       <main id="main">
+        {/* 1 The Ronin */}
         <Hero />
+        {/* 2 The mission */}
         <Manifesto />
+        {/* 3 The hunt */}
         <Radar />
-        <Workflow />
-        <Personalities />
+        {/* 4 The strategy */}
+        <Strategy />
+        {/* 5 The response */}
         <Approval />
+        {/* 6 The command center (with the five-step loop) */}
+        <CommandCenter />
+        {/* 7 Choose your Samurai */}
+        <Personalities />
         <SpecSheet />
         <Arena />
+        {/* 8 Pricing */}
         <Pricing />
         <Faq />
+        {/* 9 Back to the Ronin */}
         <FinalCall />
       </main>
       <Footer />

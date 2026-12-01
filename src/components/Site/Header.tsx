@@ -89,7 +89,7 @@ export const Header: React.FC = () => {
                     {active === n.id && (
                       <motion.span
                         layoutId="hdr-dot"
-                        className="absolute -left-3 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-samurai shadow-[0_0_10px_2px_rgb(139_92_246/0.7)]"
+                        className="absolute -left-3 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-samurai shadow-[0_0_10px_2px_rgb(118_40_255/0.7)]"
                       />
                     )}
                     {n.label}

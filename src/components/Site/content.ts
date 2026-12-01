@@ -15,7 +15,15 @@ export const ART = {
   /** Samurai from the brand guidelines. Swap for a higher-resolution export any time. */
   samurai: '/brand/samurai.webp',
   samuraiSmall: '/brand/samurai-640.webp',
+  /** 2120 px master: Real-ESRGAN ×4 reconstruction of the art (desktop 3D and close-ups) */
+  samuraiHq: '/brand/samurai-hq.webp',
   helm: '/brand/samurai-helm.webp',
+  /**
+   * The rigged 3D Ronin (GLB). null = the artwork Ronin in a 3D scene with a 3D katana.
+   * When the artist delivers the model, put it at public/models/ronin.glb and set this to
+   * '/models/ronin.glb'. Spec: docs/RONIN_MODEL.md.
+   */
+  roninModel: null as string | null,
 } as const;
 
 export const STATUS = {
