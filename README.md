@@ -130,50 +130,47 @@ npm run build
 npm start
 ```
 
+### Tests
+
+```bash
+npm test
+```
+
+Covers the API's request checks (sign-in, access code, rate limits, AI caps, same-origin) and the
+production file server (caching, compression, 404s, path safety). No network or keys needed.
+
 ---
 
 ## 📁 Project Architecture
 
 ```
 SocialSamurai/
-├── public/
-│   ├── mascot/             # Samurai Mascot transparent state expressions
-│   ├── mascot_avatar.jpg   # Samurai avatar artwork
-│   ├── favicon.svg         # App favicon
-│   └── icons.svg           # Custom SVG glyphs
+├── public/brand/            # Logo, the Ronin artwork, the six personality Ronins (ronins/)
 ├── src/
-│   ├── assets/             # Brand graphics & assets
 │   ├── components/
-│   │   ├── Analytics/      # Performance metrics & tactical charts
-│   │   ├── Automation/     # Playbook workflow builder & rule engine
-│   │   ├── Battle/         # Canvas arcade game & scoreboard
-│   │   ├── Calendar/       # Content calendar & scheduling grid
-│   │   ├── Common/         # Reusable modals, cards, and empty states
-│   │   ├── Composer/       # AI-assisted content composer & reply dialogs
-│   │   ├── Connections/    # Social platform OAuth connectors
-│   │   ├── Dashboard/      # Main command center & priority feed
-│   │   ├── Inbox/          # Unified cross-platform social inbox
-│   │   ├── Layout/         # Header, Sidebar, and Mobile navigation
-│   │   ├── Mascot/         # Reactive companion component
-│   │   ├── Onboarding/     # Interactive onboarding walkthrough
-│   │   ├── Opportunities/  # Lead finder, opportunity cards & scanner
-│   │   ├── Settings/       # User profile, API keys, notifications & theme
-│   │   └── Subscription/   # Tier plans & upgrade workflows
-│   ├── context/
-│   │   └── AppContext.tsx  # Central state management & sound dispatch
-│   ├── data/
-│   │   └── mockData.ts     # Curated initial opportunities, posts & metrics
-│   ├── utils/
-│   │   └── audio.ts        # Synthesized sound effects engine
-│   ├── types/
-│   │   └── index.ts        # TypeScript data definitions & models
-│   ├── App.tsx             # Root component & route switcher
-│   ├── App.css             # Main styling & animations
-│   ├── index.css           # Global resets & typography tokens
-│   └── main.tsx            # Application entry point
-├── package.json
-├── tsconfig.json
-└── vite.config.ts
+│   │   ├── Site/            # The marketing site; ronin/ is the 3D Ronin (three.js, lazy-loaded)
+│   │   ├── Auth.tsx         # Sign in, sign up, password reset
+│   │   ├── ErrorBoundary.tsx
+│   │   └── Battle/          # The Arena game
+│   ├── app/                 # The workspace: shell, onboarding, Reply Studio, views/
+│   ├── context/AppContext.tsx  # App state, saving to Supabase, calls to the API
+│   ├── lib/                 # Supabase client and per-user data access
+│   ├── data/mockData.ts     # Sample data for the demo
+│   ├── shared/scoring.ts    # Conversation scoring, shared by the browser and the server
+│   └── types/
+├── server/
+│   ├── api.ts               # /api: discover, draft, unlock — and every request check
+│   ├── auth.ts              # Verifies the signed-in user's Supabase token
+│   ├── security.ts          # Access code, rate limits, daily AI caps, same-origin check
+│   ├── static.ts            # Production file serving: caching, compression, 404s
+│   ├── discover/            # Searches X and Reddit and scores conversations
+│   ├── respond/             # AI reply drafts (Claude)
+│   └── index.ts             # Production server (npm start)
+├── supabase/migrations/     # Database tables and row-level security
+├── tests/                   # npm test
+├── scripts/                 # db:migrate, image and font tools
+├── docs/                    # The website and 3D Ronin, in detail
+└── design/archive/          # Earlier artwork, kept out of the deployed site
 ```
 
 ---

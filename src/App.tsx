@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { MarketingSite } from './components/Site/MarketingSite';
 import { AuthDialog } from './components/Auth';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const AppShell = lazy(() => import('./AppShell'));
 
@@ -39,13 +40,16 @@ const AppContent: React.FC = () => {
 
   return (
     <>
-      {currentView === 'landing' ? (
-        <MarketingSite />
-      ) : (
-        <Suspense fallback={<AppLoading />}>
-          <AppShell />
-        </Suspense>
-      )}
+      {/* Moving to another view clears a crash */}
+      <ErrorBoundary resetKey={currentView} onHome={() => setCurrentView('landing')}>
+        {currentView === 'landing' ? (
+          <MarketingSite />
+        ) : (
+          <Suspense fallback={<AppLoading />}>
+            <AppShell />
+          </Suspense>
+        )}
+      </ErrorBoundary>
       <AuthDialog />
     </>
   );
@@ -53,9 +57,11 @@ const AppContent: React.FC = () => {
 
 export function App() {
   return (
-    <AppProvider>
-      <AppContent />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <AppContent />
+      </AppProvider>
+    </ErrorBoundary>
   );
 }
 
