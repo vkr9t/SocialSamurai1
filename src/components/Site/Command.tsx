@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -6,56 +6,32 @@ import { ART, CAPABILITIES, FAQS, NAV, PERSONALITIES, PERSONALITY_PROMPT, PRICIN
 import { Logo, Opener, Tag, Wrap } from './kit';
 import { RoninCanvas } from './ronin/RoninCanvas';
 import { detectTier } from './ronin/capability';
-import { SPIRITS, STILL_FRAMING, type Spirit } from './ronin/spirits';
+import { SPIRITS } from './ronin/spirits';
 
 /* ================================================================== */
 /* Personalities — six banners; the chosen one unfurls                 */
 /* ================================================================== */
 
-/** The spirit's still: the Ronin artwork re-hued and framed for this personality. */
-const SpiritStill: React.FC<{ spirit: Spirit; className?: string; framing?: keyof typeof STILL_FRAMING }> = ({ spirit, className = '', framing }) => {
-  const f = STILL_FRAMING[framing ?? spirit.framing];
-  return (
-    <img
-      src={spirit.imageSmall}
-      srcSet={`${spirit.imageSmall} 1060w, ${spirit.image} 2120w`}
-      // The image is shown zoomed in (f.scale), so ask for enough pixels for the zoomed size
-      sizes={`(min-width: 1024px) ${Math.round(700 * f.scale)}px, ${Math.round(160 * f.scale)}px`}
-      alt=""
-      width={640}
-      height={612}
-      loading="lazy"
-      decoding="async"
-      style={{ transform: `scale(${f.scale})`, transformOrigin: f.origin }}
-      className={`h-full w-full object-cover ${className}`}
-    />
-  );
-};
+/** Each personality's own Ronin portrait (public/brand/ronins): 1254 px, 640 px and a 192 px face crop. */
+const Portrait: React.FC<{ k: string; className?: string; sizes: string; style?: React.CSSProperties }> = ({ k, className = '', sizes, style }) => (
+  <img
+    src={`/brand/ronins/${k}-640.webp`}
+    srcSet={`/brand/ronins/${k}-640.webp 640w, /brand/ronins/${k}.webp 1254w`}
+    sizes={sizes}
+    alt=""
+    width={640}
+    height={640}
+    loading="lazy"
+    decoding="async"
+    style={style}
+    className={className}
+  />
+);
 
 export const Personalities: React.FC = () => {
   const [active, setActive] = useState(1);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const section = useRef<HTMLElement>(null);
   const reduce = !!useReducedMotion();
-  const [tier] = useState(detectTier);
-  // The live 3D Ronin loads only once the section is close
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const el = section.current;
-    if (!el || tier === 'static') return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: '800px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [tier]);
-  const live = near && tier !== 'static';
-  // One live canvas at a time: the card on wide screens, the banner on narrow ones
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const on = () => setWide(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
 
   const onKey = (e: React.KeyboardEvent, i: number) => {
     const n = PERSONALITIES.length;
@@ -67,25 +43,8 @@ export const Personalities: React.FC = () => {
     }
   };
 
-  /** The live Ronin for the open card, over its still (which shows until the 3D is ready). */
-  const liveRonin = (spirit: Spirit, className: string, align: 'right' | 'center' = 'right') =>
-    live ? (
-      <RoninCanvas
-        tier={tier as 'high' | 'lite'}
-        shot="card"
-        spirit={spirit}
-        cardAlign={align}
-        reducedMotion={reduce}
-        modelUrl={null}
-        // Cards frame the Ronin close: full-size spirit art on desktop, 1060 px on phones
-        artUrl={tier === 'high' ? spirit.image : spirit.imageSmall}
-        className={className}
-        fallback={null}
-      />
-    ) : null;
-
   return (
-    <section ref={section} id="personalities" aria-labelledby="pers-h" className="relative border-t si-line py-28 sm:py-36">
+    <section id="personalities" aria-labelledby="pers-h" className="relative border-t si-line py-28 sm:py-36">
       <Wrap>
         <Opener
           kanji="侍"
@@ -111,13 +70,23 @@ export const Personalities: React.FC = () => {
                 style={{ boxShadow: on ? `inset 0 0 0 1px ${spirit.color}88, 0 30px 90px -40px ${spirit.color}aa` : undefined }}
                 className={`group relative overflow-hidden rounded-[24px] bg-[#070709] ${on ? 'lg:flex-[5]' : 'ring-1 ring-white/[0.07] lg:flex-[1]'}`}
               >
-                {/* Desktop: the Ronin fills the card — still underneath, live 3D on top when open */}
+                {/* Desktop: the Ronin fills a closed card; an open card holds him on the right, slowly breathing */}
                 <div aria-hidden="true" className="absolute inset-0 hidden overflow-hidden lg:block">
-                  <SpiritStill
-                    spirit={spirit}
-                    className={`transition-opacity duration-700 ${on ? 'opacity-100' : 'opacity-35 group-hover:opacity-60'}`}
-                  />
-                  {on && wide && liveRonin(spirit, 'absolute inset-0')}
+                  <motion.div
+                    className="absolute inset-0"
+                    style={{ transformOrigin: '75% 40%' }}
+                    animate={on && !reduce ? { scale: [1, 1.045, 1] } : { scale: 1 }}
+                    transition={on && !reduce ? { duration: 16, ease: 'easeInOut', repeat: Infinity } : { duration: 0.6 }}
+                  >
+                    <Portrait
+                      k={p.key}
+                      sizes={on ? '(min-width: 1024px) 560px, 100vw' : '(min-width: 1024px) 120px, 100vw'}
+                      // Open: square, pushed past the right edge so his face clears the text on the left
+                      className={`absolute inset-y-0 h-full object-cover transition-opacity duration-700 ${
+                        on ? '-right-[18%] aspect-square w-auto opacity-100 [mask-image:linear-gradient(90deg,transparent,black_30%)]' : 'right-0 w-full opacity-35 group-hover:opacity-60'
+                      }`}
+                    />
+                  </motion.div>
                   <div
                     className={`absolute inset-0 ${
                       on ? 'bg-[linear-gradient(90deg,rgb(5_5_5/0.92)_0%,rgb(5_5_5/0.7)_32%,rgb(5_5_5/0)_58%),linear-gradient(0deg,rgb(5_5_5/0.85)_0%,rgb(5_5_5/0)_30%)]' : 'bg-gradient-to-b from-black/40 to-black/80'
@@ -138,7 +107,7 @@ export const Personalities: React.FC = () => {
                 >
                   {/* Phones and tablets: a small portrait of the spirit */}
                   <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl lg:hidden" aria-hidden="true">
-                    <SpiritStill spirit={spirit} framing="eyes" className={on ? '' : 'opacity-70'} />
+                    <img src={p.image} alt="" width={56} height={56} loading="lazy" className={`h-full w-full object-cover ${on ? '' : 'opacity-70'}`} />
                   </span>
                   <span className="lg:relative lg:z-10 lg:mt-auto lg:p-5">
                     <span className={`si-d block text-[22px] ${on ? 'text-paper' : 'text-steel/80'} ${!on ? 'lg:[writing-mode:vertical-rl] lg:rotate-180' : ''}`}>
@@ -163,10 +132,9 @@ export const Personalities: React.FC = () => {
                       exit={{ opacity: 0, transition: { duration: 0.1 } }}
                       className="px-4 pb-5 lg:absolute lg:left-0 lg:top-0 lg:z-10 lg:w-[58%] lg:p-7"
                     >
-                      {/* Phones and tablets: the live Ronin as a banner */}
+                      {/* Phones and tablets: the Ronin as a banner */}
                       <div aria-hidden="true" className="relative mb-5 h-56 overflow-hidden rounded-2xl sm:h-72 lg:hidden">
-                        <SpiritStill spirit={spirit} />
-                        {!wide && liveRonin(spirit, 'absolute inset-0', 'center')}
+                        <Portrait k={p.key} sizes="100vw" className="h-full w-full object-cover object-[50%_28%]" />
                         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/60" />
                       </div>
                       <p className="max-w-[46ch] text-[14.5px] leading-relaxed text-steel/85">{p.description}</p>
