@@ -100,6 +100,8 @@ interface AppContextType {
   unlock: (code: string) => Promise<string | null>;
   /** Ask the AI for replies in all six tones; returns them, or null on failure. */
   requestDrafts: (opportunityId: string) => Promise<DraftResponse['drafts'] | null>;
+  /** Signed-in users: AI drafts left today, once the server has said (null until then). */
+  draftsLeft: number | null;
   studioFor: string | null;
   openStudio: (opportunityId: string) => void;
   closeStudio: () => void;
@@ -157,6 +159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [discoverState, setDiscoverState] = useState<DiscoverState>({ status: 'idle', live: false, sources: [] });
   const discovering = useRef(false);
   const [draftJobs, setDraftJobs] = useState<Record<string, DraftJob>>({});
+  const [draftsLeft, setDraftsLeft] = useState<number | null>(null);
   const [locked, setLocked] = useState(false);
 
   // ---------------------------------------------------------------- accounts
@@ -238,6 +241,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (event === 'PASSWORD_RECOVERY') setAuthScreen('new-password');
       if (event === 'SIGNED_OUT') {
         setUser(null);
+        setDraftsLeft(null);
         resetToSample();
         return;
       }
@@ -302,6 +306,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = (await res.json().catch(() => ({}))) as Partial<DraftResponse> & { error?: string; code?: string };
       if (data.code === 'locked') setLocked(true);
       if (data.code === 'signin') setAuthScreen('signin');
+      if (data.code === 'daily_limit' && user) setDraftsLeft(0);
+      if (typeof data.draftsLeft === 'number') setDraftsLeft(data.draftsLeft);
       if (!res.ok || !data.drafts) {
         setDraftJobs((j) => ({ ...j, [id]: { status: 'error', error: data.error ?? `Drafting failed (${res.status})`, notConfigured: data.code === 'not_configured' } }));
         return null;
@@ -487,6 +493,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     drafts,
     draftJobs,
     requestDrafts,
+    draftsLeft,
     locked,
     unlock,
     studioFor,

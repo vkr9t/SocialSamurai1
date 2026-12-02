@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Swords, Trophy, Sparkles, Flame, Shield, ArrowRight, RefreshCw, Zap, Volume2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { sounds } from '../../utils/audio';
 
 interface ShadowFightGameProps {
@@ -55,7 +55,6 @@ export const ShadowFightGame: React.FC<ShadowFightGameProps> = ({ onGameOver }) 
   const [comboCount, setComboCount] = useState<number>(0);
   const [score, setScore] = useState<number>(0);
   const [announcement, setAnnouncement] = useState<string | null>('ROUND 1 — FIGHT!');
-  const [isSlowMo, setIsSlowMo] = useState<boolean>(false);
 
   // Complete game state ref for continuous 60fps loop
   const game = useRef({

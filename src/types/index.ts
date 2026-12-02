@@ -126,6 +126,8 @@ export interface DraftResponse {
   drafts: Record<ReplyTone, string>;
   /** One line for the writer: whether to mention the product here, and why. */
   advice: string;
+  /** Signed-in users: AI drafts left today after this one. */
+  draftsLeft?: number;
 }
 
 export interface AutomationRule {

@@ -2,14 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { MotionValue } from 'framer-motion';
 import type { RoninScene } from './scene';
 import type { Tier } from './capability';
-import type { Spirit } from './spirits';
 
 interface Props {
   tier: Exclude<Tier, 'static'>;
-  shot: 'hero' | 'finale' | 'card';
-  /** Personality spirit (card shots) */
-  spirit?: Spirit;
-  cardAlign?: 'right' | 'center';
+  shot: 'hero' | 'finale';
   reducedMotion: boolean;
   /** Hero: scroll progress 0..1 */
   progress?: MotionValue<number>;
@@ -27,7 +23,7 @@ interface Props {
  * Mounts the Ronin scene into a canvas. three.js is loaded only when this mounts; the scene
  * renders only while the canvas is on screen and is disposed on unmount.
  */
-export const RoninCanvas: React.FC<Props> = ({ tier, shot, reducedMotion, progress, ready = false, modelUrl, artUrl, spirit, cardAlign, fallback, className = '' }) => {
+export const RoninCanvas: React.FC<Props> = ({ tier, shot, reducedMotion, progress, ready = false, modelUrl, artUrl, fallback, className = '' }) => {
   const wrap = useRef<HTMLDivElement>(null);
   const scene = useRef<RoninScene | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -46,7 +42,7 @@ export const RoninCanvas: React.FC<Props> = ({ tier, shot, reducedMotion, progre
       try {
         const { createRoninScene } = await import('./scene');
         if (disposed || !wrap.current) return;
-        const s = await createRoninScene(canvas, { quality: tier, reducedMotion, shot, modelUrl, artUrl, spirit, cardAlign });
+        const s = await createRoninScene(canvas, { quality: tier, reducedMotion, shot, modelUrl, artUrl });
         if (disposed) {
           s.dispose();
           return;
@@ -78,7 +74,7 @@ export const RoninCanvas: React.FC<Props> = ({ tier, shot, reducedMotion, progre
       scene.current = null;
       canvas.remove();
     };
-  }, [tier, shot, reducedMotion, progress, modelUrl, artUrl, spirit, cardAlign]);
+  }, [tier, shot, reducedMotion, progress, modelUrl, artUrl]);
 
   useEffect(() => {
     scene.current?.setReady(ready);

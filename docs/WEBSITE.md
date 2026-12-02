@@ -31,7 +31,7 @@ The homepage tells one story around the Ronin, in this order:
 | 4 | **The strategy**: the five signals and their real weights on a holographic panel | `Story.tsx` (`Strategy`) |
 | 5 | **The response**: "The AI draws. You decide." | `Command.tsx` (`Approval`) |
 | 6 | **The command center**: the real workspace views rendered live (inert, sample data), then the five-step loop | `Story.tsx` (`CommandCenter`) |
-| 7 | **Choose your Samurai**: six Ronin spirits, one per personality — the open card is the live 3D Ronin in its colour, the others are re-hued stills; then the capability spec sheet and Arena | `Command.tsx`, `ronin/spirits.ts` |
+| 7 | **Choose your Samurai**: six painted Ronins, one per personality (`public/brand/ronins/`) — the open card shows its Ronin beside the sample reply; then the capability spec sheet and Arena | `Command.tsx`, `ronin/spirits.ts` |
 | 8 | **Pricing** and FAQ | `Command.tsx` |
 | 9 | **Back to the Ronin**: "Your next conversation starts here." Hovering or focusing "Enter the Dojo" lifts the katana back out of its scabbard | `Command.tsx` (`FinalCall`) |
 
@@ -46,7 +46,7 @@ The homepage tells one story around the Ronin, in this order:
 | `actor.ts` | The interface both Ronins implement. |
 | `artRonin.ts` | Today's Ronin: the artwork on a gently curved plane in 3D space, floating slowly, with purple fire from his eyes and a 3D katana. Art landmarks (eyes, drawn blade, hip sword) are in `ART_POINTS`, measured from the image. |
 | `eyeFire.ts` | The eye fire: a hot core on each slit, three flame tongues fanning from the outer corner (noise shader: licking edges, torn tips), a soft glow under them, and embers that float away. All GPU-animated. |
-| `spirits.ts` | The six personality spirits: colour, pre-rendered artwork (`public/brand/spirits/`), fire temperament and camera framing. |
+| `spirits.ts` | Each personality's glow colour, used for its card. |
 | `swordPath.ts` | The katana's motion as pure math: a spline swing to a calm turn with the tip lined up, then a straight slide into the scabbard; monotone-cubic timing so it never jerks. The scene also smooths scroll input with a critically damped spring. |
 | `katana.ts` | The 3D katana and saya: curved blade, purple energy shader, guard, wrapped handle. |
 | `glb.ts` | Plays an artist's rigged GLB instead, if one is ever added, by scrubbing its `Hold`/`Sheath`/`Rest` clips. Spec: `docs/RONIN_MODEL.md`. |
@@ -99,10 +99,10 @@ These apply to both halves and are enforced by the QA suite:
 ## Assets
 
 **Image pipeline.** The art was painted at ~530 px. `scripts/upscale-ronin.py` reconstructs it ×4
-with Real-ESRGAN (ONNX, runs on CPU) into the 2120 px master `public/brand/samurai-hq.webp`, and
-`scripts/make-spirits.py` renders the six spirit images in `public/brand/spirits/` (2120 px and
-1060 px) by recolouring only the purple glow in OKLab — armour and highlights stay neutral. Re-run
-both if the artwork changes.
+with Real-ESRGAN (ONNX, runs on CPU) into the 2120 px master `public/brand/samurai-hq.webp`. Re-run it if the artwork changes.
+
+**Personality portraits.** `public/brand/ronins/<key>.webp` (1254 px), `<key>-640.webp` and
+`<key>-192.webp` (a face crop for the small avatars in onboarding, Settings and on phones).
 
 The hero's 3D scene uses the artwork below (`ART_POINTS` in `ronin/artRonin.ts` marks where his hand,
 blade and hip sword are, so re-measure them if the art changes). An optional fully rigged model can

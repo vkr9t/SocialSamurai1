@@ -25,7 +25,7 @@ const restyle = (base: string, tone: ReplyTone, n: number): string => {
 };
 
 export const ReplyStudio: React.FC = () => {
-  const { studioFor, closeStudio, opportunities, drafts, saveDraft, approveDraft, discardDraft, profile, anyConnected, draftJobs, requestDrafts } = useApp();
+  const { studioFor, closeStudio, opportunities, drafts, saveDraft, approveDraft, discardDraft, profile, anyConnected, draftJobs, requestDrafts, draftsLeft } = useApp();
   const o = opportunities.find((x) => x.id === studioFor);
   const existing = drafts.find((d) => d.opportunityId === studioFor);
   const firstTone = useMemo<ReplyTone>(() => ((o && (Object.keys(o.drafts)[0] as ReplyTone | undefined)) ?? 'Helpful'), [o]);
@@ -154,14 +154,21 @@ export const ReplyStudio: React.FC = () => {
             {job?.notConfigured ? (
               <span className="text-steel/55">AI drafts are off — write your own</span>
             ) : (
-              <button
-                type="button"
-                onClick={() => void regenerate()}
-                disabled={drafting}
-                className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper disabled:opacity-60"
-              >
-                <RefreshCw className={cx('h-3.5 w-3.5', drafting && 'animate-spin')} aria-hidden="true" /> {drafting ? 'Drafting…' : 'Regenerate'}
-              </button>
+              <span className="inline-flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void regenerate()}
+                  disabled={drafting || draftsLeft === 0}
+                  className="inline-flex items-center gap-1.5 text-steel/75 hover:text-paper disabled:opacity-60"
+                >
+                  <RefreshCw className={cx('h-3.5 w-3.5', drafting && 'animate-spin')} aria-hidden="true" /> {drafting ? 'Drafting…' : 'Regenerate'}
+                </button>
+                {draftsLeft !== null && (
+                  <span className="text-steel/55 tabular-nums">
+                    {draftsLeft === 1 ? '1 AI draft left today' : `${draftsLeft} AI drafts left today`}
+                  </span>
+                )}
+              </span>
             )}
             <span className={cx('tabular-nums', text.length > limit ? 'text-paper' : 'text-steel/55')}>
               {text.length}

@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "start": "node server/index.ts",
+    "test": "node --test tests/*.test.ts",
     "db:migrate": "node scripts/db-migrate.ts"
   },
   "dependencies": {

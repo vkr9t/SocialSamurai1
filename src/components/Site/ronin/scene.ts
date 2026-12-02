@@ -6,7 +6,6 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { RoninActor } from './actor.ts';
 import { createArtRonin } from './artRonin.ts';
-import type { Framing, Spirit } from './spirits.ts';
 import { ART_FINALE_SHOT, FINALE_SHOT, heroShot, lerp, lighting, type Shot } from './timeline.ts';
 
 export type Quality = 'high' | 'lite';
@@ -14,11 +13,7 @@ export type Quality = 'high' | 'lite';
 export interface RoninSceneOptions {
   quality: Quality;
   reducedMotion: boolean;
-  shot: 'hero' | 'finale' | 'card';
-  /** Personality spirit for 'card' shots */
-  spirit?: Spirit;
-  /** Card shots: put the Ronin right of centre (text on the left) or centred. Default 'right'. */
-  cardAlign?: 'right' | 'center';
+  shot: 'hero' | 'finale';
   /** The artist's rigged GLB (docs/RONIN_MODEL.md); null = the artwork Ronin with a 3D katana. */
   modelUrl: string | null;
   /** The Ronin artwork, used when there is no GLB. */
@@ -133,8 +128,6 @@ export async function createRoninScene(canvas: HTMLCanvasElement, o: RoninSceneO
   // Render at the screen's real sharpness (up to 2× on desktop, 1.5× on phones)
   let pixelRatio = Math.min(window.devicePixelRatio || 1, high ? 2 : 1.5);
   renderer.setPixelRatio(pixelRatio);
-  // Cards sit over a still of the same Ronin: an opaque background lets the 3D cross-fade over it
-  if (o.shot === 'card') renderer.setClearColor(0x070709, 1);
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x050505, 4.5, 9);
@@ -173,7 +166,6 @@ export async function createRoninScene(canvas: HTMLCanvasElement, o: RoninSceneO
   const art = !o.modelUrl;
   const arc = crescent();
   const dust = particles(high ? 260 : 110);
-  if (o.spirit) dust.mat.uniforms.uColor.value.set(o.spirit.color).multiplyScalar(1.3);
   // The artwork brings its own crescent and glow; the 3D extras are for the GLB character only.
   if (art) {
     scene.add(dust.points);
@@ -191,7 +183,7 @@ export async function createRoninScene(canvas: HTMLCanvasElement, o: RoninSceneO
       const tex = await new THREE.TextureLoader().loadAsync(o.artUrl);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      actor = createArtRonin(tex, { quality: o.quality, spirit: o.spirit, sword: o.shot !== 'card' });
+      actor = createArtRonin(tex, { quality: o.quality });
     }
   } catch (err) {
     envTex.dispose();
@@ -221,16 +213,6 @@ export async function createRoninScene(canvas: HTMLCanvasElement, o: RoninSceneO
       camera.fov = s.fov;
       camera.updateProjectionMatrix();
     }
-  };
-
-  /** Camera framings for the personality cards (the eyes are at about (0.13, 1.83) in world space). */
-  const CARD_SHOTS: Record<Framing, Shot> = {
-    eyes: { az: 0.06, el: 0.02, r: 1.65, look: [0.13, 1.8, 0.1], fov: 30 },
-    bust: { az: -0.18, el: 0.03, r: 2.7, look: [0.12, 1.6, 0.05], fov: 30 },
-    crest: { az: 0.12, el: 0.13, r: 2.1, look: [0.1, 1.98, 0.05], fov: 30 },
-    heroic: { az: 0.05, el: -0.16, r: 4.5, look: [0.05, 1.32, 0], fov: 30 },
-    calm: { az: 0, el: 0.02, r: 3.1, look: [0.12, 1.55, 0.05], fov: 30 },
-    shadow: { az: 0.34, el: 0.05, r: 2.7, look: [0.2, 1.66, 0.05], fov: 30 },
   };
 
   // State. `target` is the raw scroll progress; `progress` follows it on a critically damped spring,
@@ -273,21 +255,7 @@ export async function createRoninScene(canvas: HTMLCanvasElement, o: RoninSceneO
     }
     const pixel = pointScale(canvas.clientHeight || 1);
 
-    if (o.shot === 'card') {
-      actor.update(0, t, dt, { ambient: !o.reducedMotion, pixel });
-      const S = CARD_SHOTS[o.spirit?.framing ?? 'bust'];
-      // A slow, living drift around the framing
-      applyShot({ ...S, az: S.az + Math.sin(t * 0.23) * 0.05, el: S.el + Math.sin(t * 0.17) * 0.015 }, 0);
-      // Wide cards: slide the view so the Ronin sits right of centre and the text has the left
-      if (camera.aspect > 1 && o.cardAlign !== 'center') {
-        // Half the visible width at the subject, times how far right to put him (the text column is ~52%)
-        const halfWidth = S.r * Math.tan(THREE.MathUtils.degToRad(S.fov) / 2) * camera.aspect;
-        const shift = halfWidth * Math.min(0.46, 0.3 + (camera.aspect - 1) * 0.4);
-        const side = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(-shift);
-        camera.position.add(side);
-        camera.updateMatrixWorld();
-      }
-    } else if (o.shot === 'finale') {
+    if (o.shot === 'finale') {
       // Hovering the CTA readies the sword: the sequence runs back toward the draw (q ≈ 0.62).
       ready = o.reducedMotion ? readyTarget : lerp(ready, readyTarget, Math.min(1, dt * 3.2));
       // With the artwork, the sword lifts back out of his hip into the foreground (q = 0.7).

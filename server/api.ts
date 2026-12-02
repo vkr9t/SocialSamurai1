@@ -23,6 +23,7 @@ import {
   setAccessCookie,
   takeDraftBudget,
   takeUserDraftBudget,
+  userDraftsLeft,
   type Limit,
 } from './security.ts';
 
@@ -156,7 +157,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
           throw new HttpError(429, 'Today’s AI draft limit has been reached. Write this one yourself, or try again tomorrow.', 'daily_limit');
         }
         try {
-          send(res, 200, await draftReplies(parsed, env));
+          const result = await draftReplies(parsed, env);
+          send(res, 200, userId ? { ...result, draftsLeft: userDraftsLeft(userId, env) } : result);
         } catch (e) {
           if (e instanceof NotConfiguredError) {
             refundDraftBudget(userId);

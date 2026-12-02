@@ -84,6 +84,8 @@ export function refundDraftBudget(userId?: string | null) {
 
 /** Per-user daily cap on AI drafts (DRAFT_USER_DAILY_LIMIT, default 40). */
 const userDrafts = new Map<string, { day: string; count: number }>();
+export const userDraftLimit = (env: Env) => num(env.DRAFT_USER_DAILY_LIMIT, 40);
+
 export function takeUserDraftBudget(userId: string, env: Env, now = new Date()): boolean {
   const day = now.toISOString().slice(0, 10);
   const u = userDrafts.get(userId);
@@ -91,9 +93,16 @@ export function takeUserDraftBudget(userId: string, env: Env, now = new Date()):
     userDrafts.set(userId, { day, count: 1 });
     return true;
   }
-  if (u.count >= num(env.DRAFT_USER_DAILY_LIMIT, 40)) return false;
+  if (u.count >= userDraftLimit(env)) return false;
   u.count++;
   return true;
+}
+
+/** How many AI drafts this user has left today. */
+export function userDraftsLeft(userId: string, env: Env, now = new Date()): number {
+  const u = userDrafts.get(userId);
+  const used = u && u.day === now.toISOString().slice(0, 10) ? u.count : 0;
+  return Math.max(0, userDraftLimit(env) - used);
 }
 
 /* --------------------------------------------------------------- same origin */

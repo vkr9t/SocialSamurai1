@@ -3,8 +3,7 @@
 The art was painted at ~530 px; this reconstructs real detail at 2120 px for the 3D close-ups.
   pip install numpy pillow onnxruntime
   model: Real-ESRGAN x4plus as ONNX, e.g. https://huggingface.co/imgdesignart/realesrgan-x4-onnx (onnx/model.onnx)
-  python -I scripts/upscale-ronin.py <model.onnx> public/brand/samurai.webp <out.png> 530
-Then build the six spirit images from <out.png> with scripts/make-spirits.py.
+  python -I scripts/upscale-ronin.py <model.onnx> public/brand/samurai.webp public/brand/samurai-hq.webp 530
 """
 import sys, time
 import numpy as np
@@ -41,5 +40,5 @@ for ty in range(ny):
         out[y * S:(y + CORE) * S, x * S:(x + CORE) * S] = res[PAD * S:(PAD + CORE) * S, PAD * S:(PAD + CORE) * S]
     print(f'row {ty + 1}/{ny}  {time.time() - t0:.0f}s', flush=True)
 out = np.clip(out[:H * S, :W * S], 0, 1)
-Image.fromarray((out * 255 + 0.5).astype(np.uint8)).save(dst)
+Image.fromarray((out * 255 + 0.5).astype(np.uint8)).save(dst, quality=90, method=6)
 print('done', dst, W * S, 'x', H * S, f'{time.time() - t0:.0f}s')

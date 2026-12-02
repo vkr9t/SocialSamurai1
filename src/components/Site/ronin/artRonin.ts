@@ -14,7 +14,6 @@ import * as THREE from 'three';
 import type { RoninActor, UpdateOptions } from './actor.ts';
 import { createEyeFire, type EyeSpec } from './eyeFire.ts';
 import { KATANA, createKatana } from './katana.ts';
-import type { Spirit } from './spirits.ts';
 import { createSwordPath } from './swordPath.ts';
 import { bladeEnergy, clamp01, lerp, smooth, span } from './timeline.ts';
 
@@ -74,15 +73,9 @@ const frameQ = (dir: THREE.Vector3, edgeRef: THREE.Vector3) => {
 
 export interface ArtRoninOptions {
   quality: 'high' | 'lite';
-  /** One of the six personality spirits: colours the fire (the art passed in is already recoloured). */
-  spirit?: Spirit;
-  /** The scroll-driven katana (hero and finale). Spirit cards leave it out. Default true. */
-  sword?: boolean;
 }
 
 export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): RoninActor {
-  const withSword = opts.sword !== false;
-  const spirit = opts.spirit;
   const img = art.image as { width: number; height: number };
   const W = ART_H * (img.width / img.height);
   /** A point on the painting's surface (in the Ronin's local space), lifted `lift` toward the viewer. */
@@ -130,12 +123,10 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
     angle: e.angle,
   });
   const fire = createEyeFire([eye(ART_POINTS.eyeL, [-1, 0.28]), eye(ART_POINTS.eyeR, [1, 0.28])], {
-    length: 0.58 * (spirit?.fire.length ?? 1),
+    length: 0.58,
     width: 0.12,
     embers: opts.quality === 'high' ? 90 : 45,
-    style: spirit ? { color: spirit.color, speed: spirit.fire.speed } : undefined,
   });
-  const fireStrength = spirit?.fire.intensity ?? 1;
   root.add(fire.group);
 
   // --- The katana, sized so its handle matches the painted handle at his hip
@@ -143,7 +134,7 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
   const hipGuard = surface(ART_POINTS.hipGuard, 0.03);
   const hipEnd = surface(ART_POINTS.hipEnd, 0.03);
   const set = createKatana(kashira.distanceTo(hipGuard) / KATANA.handle);
-  if (withSword) root.add(set.katana, set.saya);
+  root.add(set.katana, set.saya);
 
   const UP = new THREE.Vector3(0, 1, 0);
   const TOWARD = new THREE.Vector3(0, 0, 1);
@@ -173,8 +164,7 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
     const amb = o.ambient ? 1 : 0;
 
     // Painting fades up from the dark on first load, like the original hero
-    // (spirit cards appear over their still image, so they start fully lit)
-    reveal = o.ambient && withSword ? Math.min(1, reveal + dt / 1.8) : 1;
+    reveal = o.ambient ? Math.min(1, reveal + dt / 1.8) : 1;
     artMat.color.setScalar(0.12 + 0.88 * smooth(reveal));
 
     // Floating: a slow rise and fall with a faint drift
@@ -187,7 +177,7 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
     wind = lerp(wind, Math.min(1.5, speed * 3), dt > 0 ? Math.min(1, dt * 2.5) : 1);
 
     // Sword and scabbard
-    const s = path.pose(withSword ? q : 1);
+    const s = path.pose(q);
     set.katana.position.copy(s.swordP);
     set.katana.quaternion.copy(s.swordQ);
     // A faint breath in the guard while he holds it, fading out as the motion starts
@@ -203,7 +193,7 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
     set.setTime(t);
 
     // Eye fire: always burning; a little hotter while the blade is drawn, and in the wind
-    const heat = (0.9 + (withSword ? 0.15 * bladeEnergy(q) : 0.1) + 0.2 * Math.min(1, wind)) * fireStrength;
+    const heat = 0.9 + 0.15 * bladeEnergy(q) + 0.2 * Math.min(1, wind);
     fire.update(o.ambient ? t : 0, heat * (0.94 + 0.06 * Math.sin(t * 1.7) * amb), wind, o.pixel);
   };
 
@@ -217,7 +207,6 @@ export function createArtRonin(art: THREE.Texture, opts: ArtRoninOptions): Ronin
       update(q, t, dt, o);
     },
     focus(out) {
-      if (!withSword) return 0;
       // The middle of the visible blade (guard → a third of the way to the tip)
       set.katana.getWorldPosition(out);
       along.set(0, set.bladeLength * 0.35, 0).applyQuaternion(set.katana.getWorldQuaternion(new THREE.Quaternion()));
