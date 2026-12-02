@@ -136,8 +136,9 @@ npm start
 npm test
 ```
 
-Covers the API's request checks (sign-in, access code, rate limits, AI caps, same-origin) and the
-production file server (caching, compression, 404s, path safety). No network or keys needed.
+Covers the API's request checks (sign-in, access code, rate limits, AI caps, same-origin), the
+production file server (caching, compression, 404s, path safety) and the Arena's fight rules (hits,
+combos, guard, parry, dodge, stamina, rounds, replaying a seed). No network or keys needed.
 
 ---
 

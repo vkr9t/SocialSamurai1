@@ -556,7 +556,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     credits,
     creditsMax: CREDITS.max,
     earnCredits: (score) => {
-      const earned = score > 800 ? 4 : score > 400 ? 3 : score > 150 ? 2 : 1;
+      // Arena scores: a strong round clears 10,000; one knockout is about 2,500
+      const earned = score > 12000 ? 4 : score > 6000 ? 3 : score > 2000 ? 2 : 1;
       const added = Math.min(earned, CREDITS.max - credits);
       if (added > 0) setCredits((c) => c + added);
       return added;
