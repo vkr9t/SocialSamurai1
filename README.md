@@ -107,6 +107,21 @@ Until real accounts exist, `server/security.ts` protects the API:
 
 Limits live in memory, so they reset on restart and apply per server process.
 
+### Accounts and data (Supabase)
+
+Sign-up, sign-in and every user's workspace (profile, keywords, conversations and their status,
+drafts, scheduled posts, notifications, automation toggles) live in Supabase. Each table has
+row-level security, so users can only ever reach their own rows. Without the keys below the site
+runs in demo mode: the preview works with sample data and nothing is saved.
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. In `.env.local` set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Project Settings → API) and
+   `SUPABASE_DB_URL` (Connect → Session pooler).
+3. `npm run db:migrate` applies `supabase/migrations/` (or paste them into the SQL editor).
+4. Authentication → URL Configuration: set the Site URL to where the app runs (e.g. `http://localhost:5173`).
+
+AI drafts need a signed-in user when accounts are on, capped by `DRAFT_USER_DAILY_LIMIT` per day.
+
 ### Production Build
 
 ```bash

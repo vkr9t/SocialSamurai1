@@ -74,8 +74,26 @@ export function takeDraftBudget(env: Env, now = new Date()): boolean {
 }
 
 /** Give a draft back to the budget when the call failed before Claude did any work. */
-export function refundDraftBudget() {
+export function refundDraftBudget(userId?: string | null) {
   if (draftsToday > 0) draftsToday--;
+  if (userId) {
+    const u = userDrafts.get(userId);
+    if (u && u.count > 0) u.count--;
+  }
+}
+
+/** Per-user daily cap on AI drafts (DRAFT_USER_DAILY_LIMIT, default 40). */
+const userDrafts = new Map<string, { day: string; count: number }>();
+export function takeUserDraftBudget(userId: string, env: Env, now = new Date()): boolean {
+  const day = now.toISOString().slice(0, 10);
+  const u = userDrafts.get(userId);
+  if (!u || u.day !== day) {
+    userDrafts.set(userId, { day, count: 1 });
+    return true;
+  }
+  if (u.count >= num(env.DRAFT_USER_DAILY_LIMIT, 40)) return false;
+  u.count++;
+  return true;
 }
 
 /* --------------------------------------------------------------- same origin */

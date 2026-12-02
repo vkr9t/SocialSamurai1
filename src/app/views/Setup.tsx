@@ -130,7 +130,7 @@ export const Automations: React.FC = () => {
 /* ================================================================== */
 
 export const Settings: React.FC = () => {
-  const { profile, updateProfile, keywords, addKeyword, removeKeyword, toast, setPricingOpen } = useApp();
+  const { profile, updateProfile, keywords, addKeyword, removeKeyword, toast, setPricingOpen, user, accountsEnabled, signOut, setAuthScreen } = useApp();
   const [form, setForm] = useState(profile);
   const [kw, setKw] = useState('');
   const dirty = JSON.stringify(form) !== JSON.stringify(profile);
@@ -139,6 +139,27 @@ export const Settings: React.FC = () => {
   return (
     <div>
       <PageHeader title="Settings" lead="Your brand context shapes every opportunity score and every draft." />
+      {accountsEnabled && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-charcoal px-5 py-4 ring-1 ring-white/[0.06]">
+          {user ? (
+            <>
+              <p className="text-[14px] text-steel/80">
+                Signed in as <span className="text-paper">{user.email}</span> · changes save automatically
+              </p>
+              <Btn variant="secondary" onClick={() => void signOut()}>
+                Sign out
+              </Btn>
+            </>
+          ) : (
+            <>
+              <p className="text-[14px] text-steel/80">You’re in the demo. Nothing here is saved.</p>
+              <Btn variant="primary" onClick={() => setAuthScreen('signup')}>
+                Create an account
+              </Btn>
+            </>
+          )}
+        </div>
+      )}
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card>
           <SectionTitle>Brand profile</SectionTitle>

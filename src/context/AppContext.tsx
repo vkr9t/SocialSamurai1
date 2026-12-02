@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import type {
   AutomationRule,
   BrandProfile,
@@ -28,6 +29,8 @@ import {
   INITIAL_SCHEDULED,
 } from '../data/mockData';
 import { PERSONALITIES } from '../components/Site/content';
+import { accessToken, accountsEnabled, supabase } from '../lib/supabase';
+import * as db from '../lib/db';
 
 export type AppEntry = 'signup' | 'login' | 'demo' | 'arena';
 
@@ -49,12 +52,29 @@ export interface DraftJob {
   notConfigured?: boolean;
 }
 
+/** Which sign-in screen is open, if any. */
+export type AuthScreen = 'signin' | 'signup' | 'reset' | 'new-password' | null;
+
+export interface AccountUser {
+  id: string;
+  email: string;
+}
+
 interface AppContextType {
   currentView: ViewTab;
   setCurrentView: (tab: ViewTab) => void;
   onboardingComplete: boolean;
   enterApp: (destination: AppEntry) => void;
   finishOnboarding: (patch: Partial<BrandProfile>, keywords: string[]) => void;
+
+  /** Accounts (Supabase). `user` is null in demo mode or when signed out. */
+  accountsEnabled: boolean;
+  user: AccountUser | null;
+  /** True while a signed-in user's data is loading */
+  loadingAccount: boolean;
+  authScreen: AuthScreen;
+  setAuthScreen: (s: AuthScreen) => void;
+  signOut: () => Promise<void>;
 
   profile: BrandProfile;
   updateProfile: (patch: Partial<BrandProfile>) => void;
@@ -115,6 +135,9 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const nowLabel = () => new Date().toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
 
+/** An empty, fresh account (no sample data). */
+const BLANK_PROFILE: BrandProfile = { name: '', brand: '', product: '', audience: '', voice: 'Helpful, direct, no hype', personality: 'hunter' };
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentView, setView] = useState<ViewTab>('landing');
   const [onboardingComplete, setOnboardingComplete] = useState(true);
@@ -136,6 +159,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [draftJobs, setDraftJobs] = useState<Record<string, DraftJob>>({});
   const [locked, setLocked] = useState(false);
 
+  // ---------------------------------------------------------------- accounts
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [loadingAccount, setLoadingAccount] = useState(false);
+  const [authScreen, setAuthScreen] = useState<AuthScreen>(null);
+  /** Where to go once the user is signed in (set when they pressed Log in / Start your journey) */
+  const pendingEntry = useRef<AppEntry | null>(null);
+  const userRef = useRef<AccountUser | null>(null);
+  userRef.current = user;
+
+  const toast = (text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, text }]);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600);
+  };
+
+  /** Run a save for the signed-in user in the background; tell them if it fails. Demo mode: no-op. */
+  const persist = (save: (userId: string) => Promise<unknown>) => {
+    const u = userRef.current;
+    if (!u) return;
+    save(u.id).catch((e: Error) => {
+      console.warn('[save]', e);
+      toast('Couldn’t save that change. Check your connection and try again.');
+    });
+  };
+
+  /** Back to the sample preview (signed out / demo). */
+  const resetToSample = () => {
+    setProfile(INITIAL_PROFILE);
+    setKeywords(INITIAL_KEYWORDS);
+    setOpportunities(INITIAL_OPPORTUNITIES);
+    setDrafts(INITIAL_DRAFTS);
+    setScheduled(INITIAL_SCHEDULED);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setRules(INITIAL_RULES);
+    setDiscoverState({ status: 'idle', live: false, sources: [] });
+    autoRan.current = false;
+  };
+
+  /** Load a signed-in user's saved workspace and open the app. */
+  const openAccount = async (u: AccountUser) => {
+    setLoadingAccount(true);
+    try {
+      const data = await db.loadUserData(u.id);
+      const { onboarded, settings, ...p } = data.profile;
+      setProfile({ ...BLANK_PROFILE, ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '')) } as BrandProfile);
+      setKeywords(data.keywords);
+      setOpportunities(data.opportunities);
+      setDrafts(data.drafts);
+      setScheduled(data.scheduled);
+      setNotifications(data.notifications);
+      setRules(INITIAL_RULES.map((r) => ({ ...r, enabled: settings.rules?.[r.id] ?? r.enabled })));
+      setDiscoverState({ status: 'idle', live: data.opportunities.length > 0, sources: [] });
+      autoRan.current = false;
+      setOnboardingComplete(onboarded);
+      const entry = pendingEntry.current;
+      pendingEntry.current = null;
+      if (entry || currentViewRef.current !== 'landing') {
+        setView(onboarded ? (entry === 'arena' ? 'battle' : 'dashboard') : 'dashboard');
+        window.scrollTo({ top: 0 });
+      }
+    } catch (e) {
+      console.warn('[account]', e);
+      toast('Couldn’t load your workspace. Please try again.');
+    } finally {
+      setLoadingAccount(false);
+    }
+  };
+
+  const currentViewRef = useRef(currentView);
+  currentViewRef.current = currentView;
+
+  useEffect(() => {
+    if (!supabase) return;
+    const toUser = (s: Session | null): AccountUser | null => (s?.user ? { id: s.user.id, email: s.user.email ?? '' } : null);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const next = toUser(session);
+      if (event === 'PASSWORD_RECOVERY') setAuthScreen('new-password');
+      if (event === 'SIGNED_OUT') {
+        setUser(null);
+        resetToSample();
+        return;
+      }
+      // Load the workspace once per signed-in user (token refreshes don't reload)
+      if (next && next.id !== userRef.current?.id) {
+        setUser(next);
+        if (event !== 'PASSWORD_RECOVERY') setAuthScreen(null);
+        // Defer: Supabase recommends not awaiting other Supabase calls inside this callback
+        window.setTimeout(() => void openAccount(next), 0);
+      }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const signOut = async () => {
+    await supabase?.auth.signOut();
+    setView('landing');
+    window.scrollTo({ top: 0 });
+    toast('Signed out');
+  };
+
+  /** Our own API: send the signed-in user's token so the server knows who's asking. */
+  const api = async (path: string, body: unknown) => {
+    const token = await accessToken();
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  };
+
   /** Returns an error message, or null when unlocked. */
   const unlock = async (code: string): Promise<string | null> => {
     try {
@@ -156,27 +289,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!o || draftJobs[id]?.status === 'loading') return null;
     setDraftJobs((j) => ({ ...j, [id]: { status: 'loading' } }));
     try {
-      const res = await fetch('/api/draft', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          opportunity: { platform: o.platform, text: o.text, author: o.author, community: o.community, intent: o.intent, topic: o.topic },
-          profile: {
-            brand: profile.brand,
-            product: profile.product,
-            audience: profile.audience,
-            voice: profile.voice,
-            personality: personality ? `${personality.name}: ${personality.description}` : '',
-          },
-        }),
+      const res = await api('/api/draft', {
+        opportunity: { platform: o.platform, text: o.text, author: o.author, community: o.community, intent: o.intent, topic: o.topic },
+        profile: {
+          brand: profile.brand,
+          product: profile.product,
+          audience: profile.audience,
+          voice: profile.voice,
+          personality: personality ? `${personality.name}: ${personality.description}` : '',
+        },
       });
       const data = (await res.json().catch(() => ({}))) as Partial<DraftResponse> & { error?: string; code?: string };
       if (data.code === 'locked') setLocked(true);
+      if (data.code === 'signin') setAuthScreen('signin');
       if (!res.ok || !data.drafts) {
         setDraftJobs((j) => ({ ...j, [id]: { status: 'error', error: data.error ?? `Drafting failed (${res.status})`, notConfigured: data.code === 'not_configured' } }));
         return null;
       }
-      setOpportunities((os) => os.map((x) => (x.id === id ? { ...x, drafts: data.drafts!, draftAdvice: data.advice } : x)));
+      const updated = { ...o, drafts: data.drafts, draftAdvice: data.advice };
+      setOpportunities((os) => os.map((x) => (x.id === id ? updated : x)));
+      // Keep the AI's suggestions with the conversation, so reopening it doesn't cost another draft
+      persist((uid) => db.saveDiscovered(uid, [updated], new Map([[id, o.status]])));
       setDraftJobs(({ [id]: _done, ...rest }) => rest);
       return data.drafts;
     } catch {
@@ -185,14 +318,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const toast = (text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600);
+  const notify = (title: string, message: string) => {
+    const local = `n${Date.now()}`;
+    setNotifications((n) => [{ id: local, title, message, age: nowLabel(), read: false }, ...n]);
+    persist(async (uid) => {
+      const id = await db.addNotification(uid, title, message);
+      setNotifications((n) => n.map((x) => (x.id === local ? { ...x, id } : x)));
+    });
   };
-
-  const notify = (title: string, message: string) =>
-    setNotifications((n) => [{ id: `n${Date.now()}`, title, message, age: nowLabel(), read: false }, ...n]);
 
   const setCurrentView = (tab: ViewTab) => {
     setView(tab);
@@ -200,8 +333,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const enterApp = (destination: AppEntry) => {
-    setOnboardingComplete(destination !== 'signup');
-    setView(destination === 'arena' ? 'battle' : 'dashboard');
+    // With accounts on, Log in / Start your journey go through sign-in first
+    if (accountsEnabled && !user && (destination === 'signup' || destination === 'login')) {
+      pendingEntry.current = destination;
+      setAuthScreen(destination === 'signup' ? 'signup' : 'signin');
+      return;
+    }
+    if (user) {
+      setView(destination === 'arena' ? 'battle' : 'dashboard');
+    } else {
+      setOnboardingComplete(destination !== 'signup');
+      setView(destination === 'arena' ? 'battle' : 'dashboard');
+    }
     window.scrollTo({ top: 0 });
   };
 
@@ -210,6 +353,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (kws.length) setKeywords(kws);
     setOnboardingComplete(true);
     setCurrentView('dashboard');
+    persist(async (uid) => {
+      await db.saveProfile(uid, { ...patch, onboarded: true });
+      if (kws.length) await db.replaceKeywords(uid, kws);
+    });
+  };
+
+  // Profile edits arrive keystroke by keystroke: save them once typing pauses
+  const profileSave = useRef<{ timer: number; patch: Partial<BrandProfile> }>({ timer: 0, patch: {} });
+  const updateProfile = (patch: Partial<BrandProfile>) => {
+    setProfile((p) => ({ ...p, ...patch }));
+    if (!userRef.current) return;
+    const s = profileSave.current;
+    s.patch = { ...s.patch, ...patch };
+    window.clearTimeout(s.timer);
+    s.timer = window.setTimeout(() => {
+      const pending = s.patch;
+      s.patch = {};
+      persist((uid) => db.saveProfile(uid, pending));
+    }, 700);
   };
 
   const anyConnected = accounts.some((a) => a.connected);
@@ -220,6 +382,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const rest = ds.filter((d) => d.opportunityId !== opportunityId);
       return [{ id: `d_${opportunityId}`, opportunityId, tone, text, status, updatedAt: nowLabel() }, ...rest];
     });
+    persist((uid) => db.saveDraft(uid, opportunityId, tone, text, status));
+  };
+
+  const setStatus = (id: string, status: Opportunity['status']) => {
+    setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status } : o)));
+    persist((uid) => db.setOpportunityStatus(uid, id, status));
   };
 
   /** Search the live sources for the current keywords and replace the feed. */
@@ -232,25 +400,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     discovering.current = true;
     setDiscoverState((s) => ({ ...s, status: 'loading', error: undefined }));
     try {
-      const res = await fetch('/api/discover', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keywords, profile: { product: profile.product, audience: profile.audience } }),
-      });
+      const res = await api('/api/discover', { keywords, profile: { product: profile.product, audience: profile.audience } });
       const data = (await res.json().catch(() => ({}))) as Partial<DiscoverResponse> & { error?: string; code?: string };
       if (data.code === 'locked') setLocked(true);
       if (!res.ok || !data.opportunities) throw new Error(data.error ?? `Search failed (${res.status})`);
       const fresh = data.opportunities;
-      setOpportunities((prev) => {
-        // Sample data goes once live results arrive. Keep what you've already acted on:
-        // statuses carry over, and anything drafted or approved stays even if it fell out of the search.
-        const kept = discoverState.live ? prev : prev.filter((o) => o.status === 'drafted' || o.status === 'approved');
-        const byId = new Map(kept.map((o) => [o.id, o]));
-        const merged = fresh.map((o) => (byId.has(o.id) ? { ...o, status: byId.get(o.id)!.status } : o));
-        const freshIds = new Set(fresh.map((o) => o.id));
-        const carried = kept.filter((o) => !freshIds.has(o.id) && o.status !== 'new' && o.status !== 'dismissed');
-        return [...merged, ...carried];
+      // Sample data goes once live results arrive. Keep what you've already acted on: statuses
+      // and AI drafts carry over, and anything drafted or approved stays even if it fell out of the search.
+      const kept = discoverState.live || userRef.current ? opportunities : opportunities.filter((o) => o.status === 'drafted' || o.status === 'approved');
+      const byId = new Map(kept.map((o) => [o.id, o]));
+      const merged = fresh.map((o) => {
+        const prev = byId.get(o.id);
+        return prev ? { ...o, status: prev.status, drafts: prev.drafts, draftAdvice: prev.draftAdvice } : o;
       });
+      const freshIds = new Set(fresh.map((o) => o.id));
+      const carried = kept.filter((o) => !freshIds.has(o.id) && o.status !== 'new' && o.status !== 'dismissed');
+      setOpportunities([...merged, ...carried]);
+      persist((uid) => db.saveDiscovered(uid, merged, new Map(merged.map((o) => [o.id, o.status]))));
       setDiscoverState({ status: 'done', live: true, sources: data.sources ?? [], ranAt: data.ranAt });
     } catch (e) {
       setDiscoverState((s) => ({ ...s, status: 'error', error: (e as Error).message || 'Search failed' }));
@@ -263,11 +429,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const inApp = currentView !== 'landing';
   const autoRan = useRef(false);
   useEffect(() => {
-    if (inApp && onboardingComplete && !autoRan.current) {
+    if (inApp && onboardingComplete && !loadingAccount && !autoRan.current) {
       autoRan.current = true;
       void runDiscover();
     }
-  }, [inApp, onboardingComplete]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inApp, onboardingComplete, loadingAccount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: AppContextType = {
     currentView,
@@ -276,14 +442,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enterApp,
     finishOnboarding,
 
+    accountsEnabled,
+    user,
+    loadingAccount,
+    authScreen,
+    setAuthScreen,
+    signOut,
+
     profile,
-    updateProfile: (patch) => setProfile((p) => ({ ...p, ...patch })),
+    updateProfile,
     keywords,
     addKeyword: (k) => {
       const v = k.trim();
-      if (v && !keywords.includes(v)) setKeywords((ks) => [...ks, v]);
+      if (!v || keywords.includes(v)) return;
+      setKeywords((ks) => [...ks, v]);
+      persist((uid) => db.addKeyword(uid, v));
     },
-    removeKeyword: (k) => setKeywords((ks) => ks.filter((x) => x !== k)),
+    removeKeyword: (k) => {
+      setKeywords((ks) => ks.filter((x) => x !== k));
+      persist((uid) => db.removeKeyword(uid, k));
+    },
 
     accounts,
     anyConnected,
@@ -297,9 +475,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
 
     opportunities,
-    setOpportunityStatus: (id, status) => setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status } : o))),
+    setOpportunityStatus: setStatus,
     refreshOpportunities: () => {
       setOpportunities((os) => os.map((o) => (o.status === 'dismissed' ? { ...o, status: 'new' } : o)));
+      persist((uid) => db.restoreDismissed(uid));
       toast('Dismissed conversations restored');
     },
     discoverState,
@@ -315,12 +494,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closeStudio: () => setStudioFor(null),
     saveDraft: (id, tone, text) => {
       upsertDraft(id, tone, text, 'awaiting');
-      setOpportunities((os) => os.map((o) => (o.id === id && o.status !== 'approved' ? { ...o, status: 'drafted' } : o)));
+      const o = opportunities.find((x) => x.id === id);
+      if (o && o.status !== 'approved') setStatus(id, 'drafted');
       toast('Draft saved');
     },
     approveDraft: (id, tone, text) => {
       upsertDraft(id, tone, text, 'approved');
-      setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status: 'approved' } : o)));
+      setStatus(id, 'approved');
       const msg = anyConnected
         ? 'Approved. In the preview, publishing is simulated — nothing was posted.'
         : 'Approved. Connect X or Reddit to publish once live connections launch.';
@@ -329,17 +509,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     discardDraft: (id) => {
       setDrafts((ds) => ds.filter((d) => d.opportunityId !== id));
-      setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status: 'new' } : o)));
+      persist((uid) => db.deleteDraft(uid, id));
+      setStatus(id, 'new');
       toast('Draft discarded');
     },
 
     scheduled,
     schedulePost: (p) => {
-      setScheduled((s) => [...s, { ...p, id: `s${Date.now()}` }].sort((a, b) => a.when.localeCompare(b.when)));
+      const local = `s${Date.now()}`;
+      setScheduled((s) => [...s, { ...p, id: local }].sort((a, b) => a.when.localeCompare(b.when)));
+      persist(async (uid) => {
+        const id = await db.addScheduled(uid, p);
+        setScheduled((s) => s.map((x) => (x.id === local ? { ...x, id } : x)));
+      });
       toast(p.status === 'draft' ? 'Saved to drafts' : 'Post scheduled');
     },
     removePost: (id) => {
       setScheduled((s) => s.filter((x) => x.id !== id));
+      persist((uid) => db.removeScheduled(uid, id));
       toast('Post removed');
     },
 
@@ -347,10 +534,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     markRead: (id) => setInbox((i) => i.map((x) => (x.id === id ? { ...x, read: true } : x))),
 
     notifications,
-    markAllNotificationsRead: () => setNotifications((n) => n.map((x) => ({ ...x, read: true }))),
+    markAllNotificationsRead: () => {
+      setNotifications((n) => n.map((x) => ({ ...x, read: true })));
+      persist((uid) => db.markNotificationsRead(uid));
+    },
 
     rules,
-    toggleRule: (id) => setRules((r) => r.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x))),
+    toggleRule: (id) => {
+      const next = rules.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x));
+      setRules(next);
+      persist((uid) => db.saveProfile(uid, { settings: { rules: Object.fromEntries(next.map((r) => [r.id, r.enabled])) } }));
+    },
 
     credits,
     creditsMax: CREDITS.max,

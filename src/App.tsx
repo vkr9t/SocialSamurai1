@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { MarketingSite } from './components/Site/MarketingSite';
+import { AuthDialog } from './components/Auth';
 
 const AppShell = lazy(() => import('./AppShell'));
 
@@ -36,11 +37,17 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('popstate', onPop);
   }, [setCurrentView]);
 
-  if (currentView === 'landing') return <MarketingSite />;
   return (
-    <Suspense fallback={<AppLoading />}>
-      <AppShell />
-    </Suspense>
+    <>
+      {currentView === 'landing' ? (
+        <MarketingSite />
+      ) : (
+        <Suspense fallback={<AppLoading />}>
+          <AppShell />
+        </Suspense>
+      )}
+      <AuthDialog />
+    </>
   );
 };
 

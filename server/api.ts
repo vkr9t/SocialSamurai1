@@ -10,6 +10,7 @@ import type { DiscoverRequest, DiscoverResponse } from '../src/types/index.ts';
 import { discover, parseDiscoverRequest } from './discover/index.ts';
 import type { Env } from './discover/sources.ts';
 import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
+import { accountsOn, userFrom } from './auth.ts';
 import {
   accessRequired,
   checkCode,
@@ -21,6 +22,7 @@ import {
   sameOrigin,
   setAccessCookie,
   takeDraftBudget,
+  takeUserDraftBudget,
   type Limit,
 } from './security.ts';
 
@@ -66,13 +68,15 @@ function send(res: ServerResponse, status: number, body: unknown) {
 }
 
 /** Shared checks for POST endpoints. Throws HttpError when the request should stop here. */
-function guardPost(req: IncomingMessage, env: Env, limit: Limit, bucket: string, opts: { needsAccess: boolean }) {
+function guardPost(req: IncomingMessage, env: Env, limit: Limit, bucket: string, opts: { needsAccess: boolean; userId?: string | null }) {
   if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
   if (!sameOrigin(req, env)) throw new HttpError(403, 'Requests from other sites are not allowed.');
   // A JSON content type forces a CORS preflight for cross-site browser requests, which we never answer.
   if (!String(req.headers['content-type'] ?? '').includes('application/json')) throw new HttpError(415, 'Send JSON (Content-Type: application/json).');
-  if (opts.needsAccess && !hasAccess(req, env)) throw new HttpError(401, 'Enter the access code to use SocialSamurai.', 'locked');
-  const wait = rateLimit(`${bucket}:${clientIp(req, env)}`, limit);
+  // A signed-in account is stronger than the shared access code, so it passes the gate
+  if (opts.needsAccess && !opts.userId && !hasAccess(req, env)) throw new HttpError(401, 'Enter the access code to use SocialSamurai.', 'locked');
+  // Limits follow the account when there is one, otherwise the network address
+  const wait = rateLimit(`${bucket}:${opts.userId ? `u:${opts.userId}` : clientIp(req, env)}`, limit);
   if (wait) throw new HttpError(429, `Too many requests. Try again in ${wait} seconds.`, 'rate_limited');
 }
 
@@ -119,7 +123,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
       }
 
       case '/api/discover': {
-        guardPost(req, env, L.discover, 'discover', { needsAccess: true });
+        guardPost(req, env, L.discover, 'discover', { needsAccess: true, userId: await userFrom(req, env) });
         let parsed;
         try {
           parsed = parseDiscoverRequest(await readJson(req));
@@ -136,19 +140,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
       }
 
       case '/api/draft': {
-        guardPost(req, env, L.draft, 'draft', { needsAccess: true });
+        // AI drafts cost money: with accounts on, they need a signed-in user
+        const userId = await userFrom(req, env);
+        if (accountsOn(env) && !userId) throw new HttpError(401, 'Sign in to draft replies with AI.', 'signin');
+        guardPost(req, env, L.draft, 'draft', { needsAccess: true, userId });
         let parsed;
         try {
           parsed = parseDraftRequest(await readJson(req));
         } catch (e) {
           throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message);
         }
-        if (!takeDraftBudget(env)) throw new HttpError(429, 'Today’s AI draft limit has been reached. Write this one yourself, or try again tomorrow.', 'daily_limit');
+        if (userId && !takeUserDraftBudget(userId, env)) throw new HttpError(429, 'You’ve used today’s AI drafts. Write this one yourself, or try again tomorrow.', 'daily_limit');
+        if (!takeDraftBudget(env)) {
+          refundDraftBudget(userId);
+          throw new HttpError(429, 'Today’s AI draft limit has been reached. Write this one yourself, or try again tomorrow.', 'daily_limit');
+        }
         try {
           send(res, 200, await draftReplies(parsed, env));
         } catch (e) {
           if (e instanceof NotConfiguredError) {
-            refundDraftBudget();
+            refundDraftBudget(userId);
             throw new HttpError(503, e.message, 'not_configured');
           }
           if (e instanceof DraftRefusedError) throw new HttpError(422, e.message, 'refused');
