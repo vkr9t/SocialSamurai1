@@ -4,6 +4,7 @@ import { ArrowRight, Play } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ART } from './content';
 import { Wrap } from './kit';
+import { useMagnetic } from './motion';
 import { RoninCanvas } from './ronin/RoninCanvas';
 import { detectTier } from './ronin/capability';
 import { stageOf } from './ronin/timeline';
@@ -31,6 +32,8 @@ const STAGES = [
 
 const HeroCopy: React.FC<{ animate: boolean }> = ({ animate }) => {
   const { enterApp } = useApp();
+  const primary = useMagnetic<HTMLButtonElement>();
+  const ghost = useMagnetic<HTMLButtonElement>();
   const fade = (delay: number) => (animate ? { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.9, ease: blade, delay } } : {});
   return (
     <>
@@ -64,14 +67,21 @@ const HeroCopy: React.FC<{ animate: boolean }> = ({ animate }) => {
         SocialSamurai finds the X and Reddit threads where your customers are already talking, and helps you reply with something worth reading.
       </motion.p>
       <motion.div {...fade(1.12)} className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-        <button type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group w-full sm:w-auto">
+        <motion.button ref={primary.ref} style={primary.style} type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group w-full sm:w-auto">
           Start your journey
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
-        <button type="button" onClick={() => enterApp('demo')} className="si-btn si-btn-ghost w-full sm:w-auto" aria-label="Watch the demo — opens the interactive product preview">
+        </motion.button>
+        <motion.button
+          ref={ghost.ref}
+          style={ghost.style}
+          type="button"
+          onClick={() => enterApp('demo')}
+          className="si-btn si-btn-ghost w-full sm:w-auto"
+          aria-label="Watch the demo — opens the interactive product preview"
+        >
           <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
           Watch the demo
-        </button>
+        </motion.button>
       </motion.div>
       <motion.p {...fade(1.24)} className="mt-7 text-[13.5px] text-steel/60">
         You approve every reply · Built for X and Reddit

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useScroll, useSpring } from 'framer-motion';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { NAV } from './content';
@@ -34,6 +34,9 @@ export const Header: React.FC = () => {
   const [solid, setSolid] = useState(false);
   const [open, setOpen] = useState(false);
   const active = useActive(ids);
+  // Reading progress: a thin violet line under the header that fills as you scroll
+  const { scrollYProgress } = useScroll();
+  const progress = useSpring(scrollYProgress, { stiffness: 160, damping: 32, restDelta: 0.001 });
 
   useEffect(() => {
     const on = () => setSolid(window.scrollY > 40);
@@ -68,7 +71,7 @@ export const Header: React.FC = () => {
   return (
     <header className="fixed inset-x-0 top-0 z-50">
       <div
-        className={`transition-[background-color,backdrop-filter,box-shadow] duration-500 ${
+        className={`relative transition-[background-color,backdrop-filter,box-shadow] duration-500 ${
           solid || open ? 'bg-black/80 shadow-[0_1px_0_rgb(255_255_255/0.08)] backdrop-blur-xl' : 'bg-transparent'
         }`}
       >
@@ -117,6 +120,11 @@ export const Header: React.FC = () => {
             </button>
           </div>
         </Wrap>
+        <motion.div
+          aria-hidden="true"
+          style={{ scaleX: progress }}
+          className={`absolute inset-x-0 bottom-0 h-px origin-left bg-gradient-to-r from-[#7628ff] via-[#b48cff] to-white transition-opacity duration-500 ${solid && !open ? 'opacity-100' : 'opacity-0'}`}
+        />
       </div>
 
       <AnimatePresence>

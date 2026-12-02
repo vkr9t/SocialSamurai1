@@ -31,7 +31,7 @@ The homepage tells one story around the Ronin, in this order:
 | 4 | **The strategy**: the five signals and their real weights on a holographic panel | `Story.tsx` (`Strategy`) |
 | 5 | **The response**: "The AI draws. You decide." | `Command.tsx` (`Approval`) |
 | 6 | **The command center**: the real workspace views rendered live (inert, sample data), then the five-step loop | `Story.tsx` (`CommandCenter`) |
-| 7 | **Choose your Samurai**: six painted Ronins, one per personality (`public/brand/ronins/`) — the open card shows its Ronin beside the sample reply; then the capability spec sheet and Arena | `Command.tsx`, `ronin/spirits.ts` |
+| 7 | **Choose your Samurai**: six painted Ronins, one per personality (`public/brand/ronins/`) — the open card shows its Ronin beside the sample reply; then the capability spec sheet and the Arena teaser, a live AI-vs-AI duel from the real game engine with a 60 that counts down as you scroll | `Command.tsx`, `ronin/spirits.ts`, `Battle/ArenaPreview.tsx` |
 | 8 | **Pricing** and FAQ | `Command.tsx` |
 | 9 | **Back to the Ronin**: "Your next conversation starts here." Hovering or focusing "Enter the Dojo" lifts the katana back out of its scabbard | `Command.tsx` (`FinalCall`) |
 
@@ -78,11 +78,29 @@ still frame and no pinned scroll; Save-Data, no WebGL2 or very low memory get th
 | `app/views/Inbox.tsx` | Mentions and replies with a suggested response |
 | `app/views/Calendar.tsx` | Week view plus unscheduled drafts |
 | `app/views/Analytics.tsx` | Honest empty state; sample charts behind a toggle |
-| `app/views/Arena.tsx` | Lobby → countdown → `ShadowFightGame` → results |
+| `app/views/Arena.tsx` | Lobby (opponents, controls, tips, best score) → `ArenaFight` → results (stats, credits) |
 | `app/views/Setup.tsx` | Connections, Automations, Settings |
 
 State is in `AppContext`; sample content is in `src/data/mockData.ts`. Nothing persists
 between reloads — the preview is deliberately stateless.
+
+## The Arena (`src/components/Battle/`)
+
+A 60-second fight against three opponents: Spam Bot, Slop Titan, Bot Shogun.
+
+| File | Role |
+|---|---|
+| `engine/moves.ts` | Frame data for every attack (wind-up, active, recovery, damage, reach, hitstop) and each fighter's stats and AI temperament. |
+| `engine/sim.ts` | The rules as a pure 60 Hz step function: movement, the three-hit slash string, guard and parry (raise the guard just before a blow), dodges with invulnerable frames, stamina, Focus and the Moonlit Draw, knockdowns, the AI (which plays through the same input a person does), rounds and scoring. Deterministic per seed, so it is unit-tested (`tests/arena.test.ts`). |
+| `engine/pose.ts` | Key poses for every state and attack; inverse kinematics places knees and elbows so feet stay planted and both hands stay on the hilt. |
+| `engine/render.ts` | Canvas 2D: a moonlit courtyard in parallax layers, rim-lit fighters with tapered limbs and armour, cloth physics (scarf, cape), arc-shaped blade trails, reflections on wet stone, sparks, glints that warn of a blow, a red glow on unblockable attacks, and a camera that follows, zooms and shakes. |
+| `ArenaFight.tsx` | The game screen: fixed-step loop with slow motion on knockouts, HUD (health with delayed damage, stamina, Focus, kunai, timer, rounds), round cards, pause (Esc, or leaving the tab), sound, full screen, touch controls. |
+| `ArenaPreview.tsx` | The homepage teaser: the same engine with the AI on both sides, running only while visible. |
+
+Motion on the site (`Site/kit.tsx`, `Site/motion.ts`): section headings brush and rise in as they
+scroll into view, content reveals once, cards follow the pointer with a soft light and slight tilt,
+the main buttons lean toward the pointer, and the header shows reading progress. All of it respects
+`prefers-reduced-motion`.
 
 ## Honesty rules
 

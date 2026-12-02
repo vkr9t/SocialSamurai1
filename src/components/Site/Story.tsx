@@ -4,13 +4,14 @@
  *  - CommandCenter: the real workspace views, rendered live (sample data), plus the five-step loop
  */
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SIGNAL_LABELS, WEIGHTS, scoreFrom } from '../../shared/scoring';
 import type { Signals } from '../../types';
 import { RADAR_POOL, STEPS } from './content';
-import { Opener, Tag, Wrap } from './kit';
+import { Opener, Reveal, Tag, Wrap } from './kit';
+import { useMagnetic } from './motion';
 
 /** Piecewise-linear map for useTransform's function form (see Hero.tsx for why not the array form). */
 const ramp = (xs: number[], ys: number[]) => (v: number) => {
@@ -163,6 +164,20 @@ const LiveFrame: React.FC<{ view: (typeof VIEWS)[number]['id'] }> = ({ view }) =
 export const CommandCenter: React.FC = () => {
   const { enterApp } = useApp();
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('overview');
+  const reduce = !!useReducedMotion();
+  const cta = useMagnetic<HTMLButtonElement>();
+  // The product window tilts up into place as it scrolls in
+  const frame = useRef<HTMLElement>(null);
+  const { scrollYProgress: rise } = useScroll({ target: frame, offset: ['start end', 'start 0.35'] });
+  const rotateX = useTransform(rise, ramp([0, 1], reduce ? [0, 0] : [16, 0]));
+  const scale = useTransform(rise, ramp([0, 1], reduce ? [1, 1] : [0.92, 1]));
+  const lift = useTransform(rise, ramp([0, 1], reduce ? [1, 1] : [0.35, 1]));
+  // The five steps light up one by one as you scroll through them
+  const steps = useRef<HTMLOListElement>(null);
+  const { scrollYProgress: walk } = useScroll({ target: steps, offset: ['start 0.9', 'end 0.55'] });
+  const bar = useTransform(walk, ramp([0, 1], [reduce ? 1 : 0, 1]));
+  const [reached, setReached] = useState(reduce ? STEPS.length : 0);
+  useMotionValueEvent(walk, 'change', (v) => setReached(reduce ? STEPS.length : Math.ceil(v * STEPS.length - 0.05)));
   return (
     <section id="command-center" aria-labelledby="cmd-h" className="relative border-t si-line py-28 sm:py-36">
       <Wrap>
@@ -175,7 +190,12 @@ export const CommandCenter: React.FC = () => {
           lead="This is the actual product, running right here with sample data — not a mock-up. Open it to search and draft for real."
         />
 
-        <figure className="mx-auto mt-14 max-w-[1100px] overflow-hidden rounded-[22px] bg-graphite ring-1 ring-white/[0.08] shadow-[0_40px_120px_-40px_rgb(118_40_255/0.45)]">
+        <div className="mt-14 [perspective:1600px]">
+        <motion.figure
+          ref={frame}
+          style={{ rotateX, scale, opacity: lift, transformOrigin: '50% 0%' }}
+          className="mx-auto max-w-[1100px] overflow-hidden rounded-[22px] bg-graphite ring-1 ring-white/[0.08] shadow-[0_40px_120px_-40px_rgb(118_40_255/0.45)]"
+        >
           <div className="flex items-center gap-3 border-b border-white/[0.07] px-4 py-3">
             <span aria-hidden="true" className="flex gap-1.5">
               {[0, 1, 2].map((i) => (
@@ -200,30 +220,46 @@ export const CommandCenter: React.FC = () => {
           </div>
           <LiveFrame view={view} />
           <figcaption className="sr-only">Live, non-interactive preview of the SocialSamurai workspace, {view} view, with sample data.</figcaption>
-        </figure>
+        </motion.figure>
+        </div>
 
         <div className="mt-10 flex justify-center">
-          <button type="button" onClick={() => enterApp('demo')} className="si-btn si-btn-primary group">
+          <motion.button ref={cta.ref} style={cta.style} type="button" onClick={() => enterApp('demo')} className="si-btn si-btn-primary group">
             Open the command center
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </button>
+          </motion.button>
         </div>
 
         {/* The loop: the five steps, in order */}
-        <ol className="mx-auto mt-20 grid max-w-[1100px] gap-px overflow-hidden rounded-[22px] bg-white/[0.06] sm:grid-cols-5" aria-label="How SocialSamurai works">
-          {STEPS.map((s, i) => (
-            <li key={s.key} className="bg-[#050505] p-6">
-              <p className="flex items-center justify-between text-[12px] text-steel/50">
-                <span className="tabular-nums">0{i + 1}</span>
-                <span className="si-jp text-[16px] text-samurai" lang="ja" aria-hidden="true">
-                  {s.kanji}
-                </span>
-              </p>
-              <h3 className="si-d mt-4 text-[18px] text-paper">{s.title}</h3>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-steel/65">{s.body}</p>
-            </li>
-          ))}
-        </ol>
+        <div className="relative mx-auto mt-20 max-w-[1100px]">
+          {/* A blade of light runs along the top as you scroll through the steps */}
+          <motion.span
+            aria-hidden="true"
+            style={{ scaleX: bar }}
+            className="absolute inset-x-0 -top-px z-10 hidden h-[2px] origin-left bg-gradient-to-r from-[#7628ff] via-[#b48cff] to-white shadow-[0_0_14px_rgb(118_40_255/0.8)] sm:block"
+          />
+          <ol ref={steps} className="grid gap-px overflow-hidden rounded-[22px] bg-white/[0.06] sm:grid-cols-5" aria-label="How SocialSamurai works">
+            {STEPS.map((s, i) => {
+              const on = i < reached;
+              return (
+                <Reveal as="li" key={s.key} delay={i * 0.06} y={16} className="group bg-[#050505] p-6 transition-colors duration-500 hover:bg-[#0b0814]">
+                  <p className="flex items-center justify-between text-[12px] text-steel/50">
+                    <span className={`tabular-nums transition-colors duration-500 ${on ? 'text-paper' : ''}`}>0{i + 1}</span>
+                    <span
+                      className={`si-jp text-[16px] transition-[color,text-shadow] duration-500 ${on ? 'text-samurai [text-shadow:0_0_14px_rgb(118_40_255/0.9)]' : 'text-samurai/40'}`}
+                      lang="ja"
+                      aria-hidden="true"
+                    >
+                      {s.kanji}
+                    </span>
+                  </p>
+                  <h3 className={`si-d mt-4 text-[18px] transition-colors duration-500 ${on ? 'text-paper' : 'text-paper/55'}`}>{s.title}</h3>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-steel/65">{s.body}</p>
+                </Reveal>
+              );
+            })}
+          </ol>
+        </div>
       </Wrap>
     </section>
   );

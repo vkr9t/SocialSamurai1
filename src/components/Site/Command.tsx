@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { ArrowRight, Check } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ART, CAPABILITIES, FAQS, NAV, PERSONALITIES, PERSONALITY_PROMPT, PRICING, STATUS } from './content';
-import { Logo, Opener, Tag, Wrap } from './kit';
+import { CountUp, Logo, Opener, Reveal, Spotlight, Tag, Words, Wrap } from './kit';
+import { ramp, useMagnetic } from './motion';
 import { RoninCanvas } from './ronin/RoninCanvas';
 import { detectTier } from './ronin/capability';
 import { SPIRITS } from './ronin/spirits';
@@ -54,9 +55,9 @@ export const Personalities: React.FC = () => {
           lead="Each personality is a strategy for joining a conversation, and a Ronin with its own fire. Choose one for your brand — every reply can still be re-toned."
         />
 
-        <div className="mt-8 rounded-2xl bg-charcoal/70 p-4 text-[14.5px] leading-relaxed text-steel/80 ring-1 ring-white/[0.06] sm:max-w-[70ch]">
+        <Reveal delay={0.15} className="mt-8 rounded-2xl bg-charcoal/70 p-4 text-[14.5px] leading-relaxed text-steel/80 ring-1 ring-white/[0.06] sm:max-w-[70ch]">
           <span className="text-steel/60">The same post, answered six ways:</span> “{PERSONALITY_PROMPT}”
-        </div>
+        </Reveal>
 
         <div className="mt-8 flex flex-col gap-2 lg:h-[560px] lg:flex-row" role="group" aria-label="Samurai personalities">
           {PERSONALITIES.map((p, i) => {
@@ -168,47 +169,64 @@ const spiritName = (key: string) =>
 const DOES = ['Finds the conversations', 'Scores and explains each one', 'Drafts a reply in your voice', 'Prepares posts and alerts on a schedule'];
 const DECIDE = ['Which conversations to join', 'Every word of every reply', 'The tone, and when to regenerate', 'Whether anything is published at all'];
 
-export const Approval: React.FC = () => (
-  <section id="approval" aria-labelledby="appr-h" className="relative border-t si-line bg-graphite py-28 sm:py-36">
-    <Wrap>
-      <Opener
-        center
-        kanji="判"
-        meaning="Judgement"
-        id="appr-h"
-        title="The AI draws. You decide."
-        lead="SocialSamurai assists — it never posts on its own. Every reply and every post is a draft until you approve it."
-      />
-      <div className="mx-auto mt-16 grid max-w-5xl items-stretch gap-6 md:grid-cols-[1fr_auto_1fr]">
-        <div className="rounded-[28px] p-7 ring-1 ring-white/[0.1] sm:p-9">
-          <h3 className="si-d text-[20px] text-steel/80">SocialSamurai</h3>
-          <ul className="mt-6 space-y-4">
-            {DOES.map((d) => (
-              <li key={d} className="text-[16.5px] text-steel/80">
-                {d}
-              </li>
-            ))}
-          </ul>
+/** The two sides slide in from either edge as you scroll, and meet at the mark. */
+export const Approval: React.FC = () => {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduce = !!useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.95', 'center 0.6'] });
+  const left = useTransform(scrollYProgress, ramp([0, 1], reduce ? [0, 0] : [-80, 0]));
+  const right = useTransform(scrollYProgress, ramp([0, 1], reduce ? [0, 0] : [80, 0]));
+  const fade = useTransform(scrollYProgress, ramp([0, 0.7], [reduce ? 1 : 0.1, 1]));
+  const draw = useTransform(scrollYProgress, ramp([0.35, 1], [reduce ? 1 : 0, 1]));
+  const spin = useTransform(scrollYProgress, ramp([0.35, 1], [reduce ? 0 : -90, 0]));
+  return (
+    <section id="approval" aria-labelledby="appr-h" className="relative border-t si-line bg-graphite py-28 sm:py-36">
+      <Wrap>
+        <Opener
+          center
+          kanji="判"
+          meaning="Judgement"
+          id="appr-h"
+          title="The AI draws. You decide."
+          lead="SocialSamurai assists — it never posts on its own. Every reply and every post is a draft until you approve it."
+        />
+        <div ref={ref} className="mx-auto mt-16 grid max-w-5xl items-stretch gap-6 md:grid-cols-[1fr_auto_1fr]">
+          <motion.div style={{ x: left, opacity: fade }}>
+            <Spotlight tilt={5} className="h-full rounded-[28px] p-7 ring-1 ring-white/[0.1] sm:p-9">
+              <h3 className="si-d text-[20px] text-steel/80">SocialSamurai</h3>
+              <ul className="mt-6 space-y-4">
+                {DOES.map((d, i) => (
+                  <Reveal as="li" key={d} delay={0.15 + i * 0.09} y={10} className="flex items-center gap-3 text-[16.5px] text-steel/80">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-samurai shadow-[0_0_10px_rgb(118_40_255/0.8)]" aria-hidden="true" />
+                    {d}
+                  </Reveal>
+                ))}
+              </ul>
+            </Spotlight>
+          </motion.div>
+          <div aria-hidden="true" className="flex items-center justify-center md:flex-col">
+            <motion.span style={{ scale: draw }} className="h-px w-16 bg-gradient-to-r from-transparent to-samurai md:h-16 md:w-px md:bg-gradient-to-b" />
+            <motion.img style={{ opacity: draw, rotate: spin }} src={ART.mark} alt="" width={48} height={54} className="mx-3 h-12 w-auto md:mx-0 md:my-3" />
+            <motion.span style={{ scale: draw }} className="h-px w-16 bg-gradient-to-l from-transparent to-samurai md:h-16 md:w-px md:bg-gradient-to-t" />
+          </div>
+          <motion.div style={{ x: right, opacity: fade }}>
+            <Spotlight tilt={5} className="h-full rounded-[28px] bg-paper p-7 text-black sm:p-9">
+              <h3 className="si-d text-[20px]">You</h3>
+              <ul className="mt-6 space-y-4">
+                {DECIDE.map((d, i) => (
+                  <Reveal as="li" key={d} delay={0.25 + i * 0.09} y={10} className="flex items-center gap-3 text-[16.5px] font-medium">
+                    <Check className="h-4 w-4 shrink-0 text-samurai" strokeWidth={3} aria-hidden="true" />
+                    {d}
+                  </Reveal>
+                ))}
+              </ul>
+            </Spotlight>
+          </motion.div>
         </div>
-        <div aria-hidden="true" className="flex items-center justify-center md:flex-col">
-          <span className="h-px w-16 bg-gradient-to-r from-transparent to-samurai md:h-16 md:w-px md:bg-gradient-to-b" />
-          <img src={ART.mark} alt="" width={48} height={54} className="mx-3 h-12 w-auto md:mx-0 md:my-3" />
-          <span className="h-px w-16 bg-gradient-to-l from-transparent to-samurai md:h-16 md:w-px md:bg-gradient-to-t" />
-        </div>
-        <div className="rounded-[28px] bg-paper p-7 text-black sm:p-9">
-          <h3 className="si-d text-[20px]">You</h3>
-          <ul className="mt-6 space-y-4">
-            {DECIDE.map((d) => (
-              <li key={d} className="text-[16.5px] font-medium">
-                {d}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </Wrap>
-  </section>
-);
+      </Wrap>
+    </section>
+  );
+};
 
 /* ================================================================== */
 /* Spec sheet — every capability with its honest status                */
@@ -243,17 +261,24 @@ export const SpecSheet: React.FC = () => (
           </tr>
         </thead>
         <tbody>
-          {CAPABILITIES.map((c) => (
-            <tr key={c.name} className="border-b si-line align-top">
+          {CAPABILITIES.map((c, i) => (
+            <motion.tr
+              key={c.name}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '0px 0px -8% 0px' }}
+              transition={{ duration: 0.6, delay: Math.min(i, 8) * 0.05, ease: [0.22, 1, 0.36, 1] }}
+              className="group border-b si-line align-top transition-colors hover:bg-white/[0.025]"
+            >
               <th scope="row" className="py-5 pr-4 font-normal">
-                <span className="si-d-med block text-[17px] text-paper">{c.name}</span>
+                <span className="si-d-med block text-[17px] text-paper transition-transform duration-300 group-hover:translate-x-1">{c.name}</span>
                 <span className="mt-1 block text-[14px] leading-relaxed text-steel/70 sm:hidden">{c.does}</span>
               </th>
               <td className="hidden py-5 pr-4 text-[15px] leading-relaxed text-steel/75 sm:table-cell">{c.does}</td>
               <td className="py-5 text-right">
                 <Tag tone={statusTone[c.status]}>{c.status}</Tag>
               </td>
-            </tr>
+            </motion.tr>
           ))}
         </tbody>
       </table>
@@ -265,14 +290,50 @@ export const SpecSheet: React.FC = () => (
 /* Arena                                                               */
 /* ================================================================== */
 
+const ArenaPreview = lazy(() => import('../Battle/ArenaPreview'));
+
+/**
+ * The Arena teaser: a live duel (the real game engine, AI against AI) and a 60 that counts down
+ * as you scroll past.
+ */
 export const Arena: React.FC = () => {
   const { enterApp } = useApp();
+  const section = useRef<HTMLElement>(null);
+  const cta = useMagnetic<HTMLButtonElement>();
+  const { scrollYProgress } = useScroll({ target: section, offset: ['start end', 'end start'] });
+  const [sec, setSec] = useState(60);
+  useMotionValueEvent(scrollYProgress, 'change', (v) => setSec(Math.round(60 - ramp([0.2, 0.8], [0, 60])(v))));
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   return (
-    <section id="arena" aria-labelledby="arena-h" className="relative overflow-hidden border-t si-line py-28 sm:py-36">
-      <Wrap className="grid items-center gap-10 lg:grid-cols-[1fr_1fr]">
-        <p aria-hidden="true" className="si-d si-outline select-none text-center text-[clamp(10rem,6rem+18vw,24rem)] leading-[0.8] lg:text-left">
-          60
-        </p>
+    <section ref={section} id="arena" aria-labelledby="arena-h" className="relative overflow-hidden border-t si-line py-28 sm:py-36">
+      <Wrap className="grid items-center gap-12 lg:grid-cols-[1.15fr_1fr]">
+        <div className="relative">
+          <p aria-hidden="true" className="si-d si-outline pointer-events-none absolute -left-2 -top-24 select-none text-[clamp(8rem,5rem+12vw,17rem)] leading-[0.8] tabular-nums opacity-60 sm:-top-32">
+            {String(sec).padStart(2, '0')}
+          </p>
+          <Reveal y={30}>
+            <Spotlight tilt={5} className="rounded-[24px]">
+              <div className="relative aspect-video overflow-hidden rounded-[24px] bg-[#05040a] shadow-[0_40px_120px_-50px_rgb(118_40_255/0.7)] ring-1 ring-white/10">
+                {near && (
+                  <Suspense fallback={null}>
+                    <ArenaPreview />
+                  </Suspense>
+                )}
+                <span className="absolute left-3 top-3 z-[2] inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[11.5px] text-white/85 ring-1 ring-white/15 backdrop-blur">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#ff4d5e]" aria-hidden="true" />
+                  Live preview · AI vs AI
+                </span>
+              </div>
+            </Spotlight>
+          </Reveal>
+        </div>
         <div>
           <Opener
             kanji="道場"
@@ -288,11 +349,11 @@ export const Arena: React.FC = () => {
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-[14px] text-steel/65">Early prototype. Rules and rewards are still being designed.</p>
-          <button type="button" onClick={() => enterApp('arena')} className="si-btn si-btn-ghost group mt-8">
+          <p className="mt-6 text-[14px] text-steel/65">Three opponents, parries, dodges and a finishing draw. Early prototype — rules and rewards are still being designed.</p>
+          <motion.button ref={cta.ref} style={cta.style} type="button" onClick={() => enterApp('arena')} className="si-btn si-btn-ghost group mt-8">
             Enter the Arena prototype
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </button>
+          </motion.button>
         </div>
       </Wrap>
     </section>
@@ -305,6 +366,7 @@ export const Arena: React.FC = () => {
 
 export const Pricing: React.FC = () => {
   const { enterApp } = useApp();
+  const cta = useMagnetic<HTMLButtonElement>();
   const [yearly, setYearly] = useState(true);
   const save = Math.round((1 - PRICING.yearly / (PRICING.monthly * 12)) * 100);
   const price = yearly ? PRICING.yearly : PRICING.monthly;
@@ -350,7 +412,7 @@ export const Pricing: React.FC = () => {
               className="si-d text-[clamp(5rem,3rem+9vw,10rem)] leading-none text-paper"
             >
               {PRICING.currency}
-              {price}
+              <CountUp to={price} duration={0.9} />
             </motion.p>
           </AnimatePresence>
           <p className="mt-3 text-[16px] text-steel/75">
@@ -364,10 +426,10 @@ export const Pricing: React.FC = () => {
           The full SocialSamurai workspace for X and Reddit: discovery, scoring, Reply Studio, personalities, analytics and the Arena.
         </p>
 
-        <button type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group mt-10">
+        <motion.button ref={cta.ref} style={cta.style} type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group mt-10">
           Start your journey
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
+        </motion.button>
         <p className="mx-auto mt-6 max-w-[54ch] text-[13px] leading-relaxed text-steel/60">{PRICING.note}</p>
       </Wrap>
     </section>
@@ -383,11 +445,11 @@ export const Faq: React.FC = () => (
     <Wrap>
       <Opener kanji="問" meaning="Questions" id="faq-h" title="Asked and answered." lead={STATUS.long} />
       <dl className="mt-16 grid gap-x-16 gap-y-12 md:grid-cols-2">
-        {FAQS.map((f) => (
-          <div key={f.q}>
+        {FAQS.map((f, i) => (
+          <Reveal key={f.q} delay={(i % 2) * 0.1 + Math.floor(i / 2) * 0.04} className="border-l border-white/[0.08] pl-5 transition-colors duration-300 hover:border-samurai">
             <dt className="si-d-med text-[19px] leading-snug text-paper">{f.q}</dt>
             <dd className="mt-3 max-w-[54ch] text-[15.5px] leading-relaxed text-steel/75">{f.a}</dd>
-          </div>
+          </Reveal>
         ))}
       </dl>
     </Wrap>
@@ -404,6 +466,7 @@ export const Faq: React.FC = () => (
  */
 export const FinalCall: React.FC = () => {
   const { enterApp } = useApp();
+  const cta = useMagnetic<HTMLButtonElement>(0.3, 14);
   const reduce = !!useReducedMotion();
   const [tier] = useState(detectTier);
   const [ready, setReady] = useState(false);
@@ -433,10 +496,14 @@ export const FinalCall: React.FC = () => {
       )}
       <Wrap className="relative z-10">
         <h2 id="final-h" className="si-d si-l mx-auto -mt-10 max-w-[16ch] text-paper">
-          Your next conversation starts here.
+          <Words text="Your next conversation starts here." stagger={0.07} />
         </h2>
-        <p className="si-body si-dim mx-auto mt-6 max-w-[46ch]">Find the conversations worth joining, and reply with something worth reading — with you approving every word.</p>
-        <button
+        <Reveal as="p" delay={0.35} y={14} className="si-body si-dim mx-auto mt-6 max-w-[46ch]">
+          Find the conversations worth joining, and reply with something worth reading — with you approving every word.
+        </Reveal>
+        <motion.button
+          ref={cta.ref}
+          style={cta.style}
           type="button"
           onClick={() => enterApp('signup')}
           onPointerEnter={() => setReady(true)}
@@ -447,7 +514,7 @@ export const FinalCall: React.FC = () => {
         >
           Enter the Dojo
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </button>
+        </motion.button>
       </Wrap>
     </section>
   );
