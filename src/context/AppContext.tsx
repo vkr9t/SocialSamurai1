@@ -10,6 +10,8 @@ import type {
   NotificationItem,
   Opportunity,
   PlatformType,
+  ConnectPlatform,
+  ConnectionsResponse,
   ReplyTone,
   ScheduledPost,
   SocialAccount,
@@ -83,8 +85,13 @@ interface AppContextType {
   removeKeyword: (k: string) => void;
 
   accounts: SocialAccount[];
-  connectAccount: (p: PlatformType) => void;
-  disconnectAccount: (p: PlatformType) => void;
+  /** Real connections (signed in, accounts on) vs. the preview's simulated ones */
+  realConnections: boolean;
+  /** Whether the server can store tokens, and how to fix it when it can't */
+  connectionsInfo: { ready: boolean; setup?: string } | null;
+  connectAccount: (p: ConnectPlatform) => void;
+  connectBluesky: (handle: string, appPassword: string) => Promise<string | null>;
+  disconnectAccount: (p: ConnectPlatform) => void;
   anyConnected: boolean;
 
   opportunities: Opportunity[];
@@ -293,6 +300,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const apiGet = async (path: string) => {
+    const token = await accessToken();
+    return fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  };
+
+  /* ------------------------------------------------------- connected accounts */
+  const [connectionsInfo, setConnectionsInfo] = useState<{ ready: boolean; setup?: string } | null>(null);
+  const realConnections = accountsEnabled && !!user;
+  const loadConnections = async () => {
+    try {
+      const res = await apiGet('/api/connections');
+      const data = (await res.json().catch(() => ({}))) as Partial<ConnectionsResponse> & { error?: string };
+      if (!res.ok || !data.accounts) throw new Error(data.error ?? `Couldn’t load connections (${res.status})`);
+      setAccounts(data.accounts);
+      setConnectionsInfo({ ready: !!data.ready, setup: data.setup });
+    } catch (e) {
+      setConnectionsInfo({ ready: false, setup: (e as Error).message });
+    }
+  };
+  useEffect(() => {
+    if (user) void loadConnections();
+    else {
+      setAccounts(INITIAL_ACCOUNTS);
+      setConnectionsInfo(null);
+    }
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back from a platform's sign-in: /?connect=x&result=ok (or error&reason=…)
+  const connectReturn = useRef<{ platform: string; ok: boolean; reason?: string } | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const platform = q.get('connect');
+    if (!platform) return;
+    connectReturn.current = { platform, ok: q.get('result') === 'ok', reason: q.get('reason') ?? undefined };
+    q.delete('connect');
+    q.delete('result');
+    q.delete('reason');
+    const rest = q.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+  }, []);
+  useEffect(() => {
+    const r = connectReturn.current;
+    if (!r || !user || loadingAccount) return;
+    connectReturn.current = null;
+    setView('connections');
+    const name = r.platform === 'x' ? 'X' : r.platform === 'reddit' ? 'Reddit' : 'Bluesky';
+    toast(r.ok ? `${name} connected` : `Couldn’t connect ${name}: ${r.reason ?? 'unknown error'}`);
+  }, [user?.id, loadingAccount]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Returns an error message, or null when unlocked. */
   const unlock = async (code: string): Promise<string | null> => {
     try {
@@ -401,7 +457,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const anyConnected = accounts.some((a) => a.connected);
-  const platformName = (p: PlatformType) => (p === 'x' ? 'X' : 'Reddit');
+  const platformName = (p: ConnectPlatform | PlatformType) => (p === 'x' ? 'X' : p === 'reddit' ? 'Reddit' : 'Bluesky');
 
   const upsertDraft = (opportunityId: string, tone: ReplyTone, text: string, status: Draft['status']) => {
     setDrafts((ds) => {
@@ -525,13 +581,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     accounts,
     anyConnected,
+    realConnections,
+    connectionsInfo,
     connectAccount: (p) => {
-      setAccounts((as) => as.map((a) => (a.platform === p ? { ...a, connected: true, handle: p === 'x' ? '@socialsamurai' : 'u/socialsamurai' } : a)));
-      toast(`${platformName(p)} connected (simulated)`);
+      // Preview without accounts: simulate it
+      if (!accountsEnabled) {
+        setAccounts((as) => as.map((a) => (a.platform === p ? { ...a, connected: true, simulated: true, handle: p === 'x' ? '@socialsamurai' : p === 'reddit' ? 'u/socialsamurai' : '@socialsamurai.bsky.social' } : a)));
+        toast(`${platformName(p)} connected (simulated)`);
+        return;
+      }
+      if (!user) {
+        setAuthScreen('signin');
+        toast('Sign in to connect your accounts');
+        return;
+      }
+      void (async () => {
+        const res = await api(`/api/connect/${p}/start`, {});
+        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+        // Off to the platform's own sign-in; it sends the browser back here
+        if (res.ok && data.url) window.location.assign(data.url);
+        else toast(data.error ?? `Couldn’t start connecting ${platformName(p)}`);
+      })();
+    },
+    connectBluesky: async (handle, appPassword) => {
+      const res = await api('/api/connect/bluesky', { handle, appPassword });
+      const data = (await res.json().catch(() => ({}))) as { handle?: string; error?: string };
+      if (!res.ok) return data.error ?? 'Couldn’t connect Bluesky';
+      await loadConnections();
+      toast(`Bluesky connected as ${data.handle}`);
+      return null;
     },
     disconnectAccount: (p) => {
-      setAccounts((as) => as.map((a) => (a.platform === p ? { ...a, connected: false, handle: undefined } : a)));
-      toast(`${platformName(p)} disconnected`);
+      const acc = accounts.find((a) => a.platform === p);
+      if (!realConnections || acc?.simulated) {
+        setAccounts((as) => as.map((a) => (a.platform === p ? { ...a, connected: false, simulated: false, handle: undefined } : a)));
+        toast(`${platformName(p)} disconnected`);
+        return;
+      }
+      void (async () => {
+        const res = await api(`/api/connect/${p}/disconnect`, {});
+        if (res.ok) {
+          await loadConnections();
+          toast(`${platformName(p)} disconnected`);
+        } else toast(`Couldn’t disconnect ${platformName(p)}`);
+      })();
     },
 
     opportunities,

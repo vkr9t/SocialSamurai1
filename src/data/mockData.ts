@@ -28,6 +28,7 @@ export const INITIAL_KEYWORDS = ['alternative to', 'any recommendations', 'socia
 export const INITIAL_ACCOUNTS: SocialAccount[] = [
   { platform: 'x', connected: false },
   { platform: 'reddit', connected: false },
+  { platform: 'bluesky', connected: false },
 ];
 
 export const INITIAL_OPPORTUNITIES: Opportunity[] = [

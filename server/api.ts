@@ -10,7 +10,9 @@ import type { DiscoverRequest, DiscoverResponse } from '../src/types/index.ts';
 import { discover, parseDiscoverRequest } from './discover/index.ts';
 import { sourceInfo, type Env } from './discover/sources.ts';
 import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
-import { accountsOn, userFrom } from './auth.ts';
+import { accountsOn, bearerToken, userFrom } from './auth.ts';
+import { HttpError as UpstreamError } from './discover/http.ts';
+import { callback as connectCallback, connectBluesky, connections, disconnect, start as connectStart } from './connect/flow.ts';
 import {
   accessRequired,
   checkCode,
@@ -101,6 +103,52 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
   const L = limits(env);
 
   try {
+    // Connected accounts (OAuth); see server/connect/flow.ts
+    const conn = /^\/api\/connect\/(x|reddit|bluesky)(?:\/(start|callback|disconnect))?$/.exec(path);
+    if (path === '/api/connections' || conn) {
+      if (!accountsOn(env)) throw new HttpError(503, 'Accounts aren’t set up on this server.');
+      const platform = conn?.[1] as 'x' | 'reddit' | 'bluesky' | undefined;
+      const action = conn?.[2];
+      // The platform's redirect back: a plain browser navigation, checked against the sealed cookie
+      if (action === 'callback') {
+        if (req.method !== 'GET' || platform === 'bluesky') throw new HttpError(405, 'Use GET');
+        const to = await connectCallback(req, env, platform!, new URL(req.url ?? '', 'http://x').searchParams);
+        res.statusCode = 302;
+        res.setHeader('Location', to);
+        res.setHeader('Set-Cookie', 'ss_connect=; Path=/api/connect; HttpOnly; SameSite=Lax; Max-Age=0');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end();
+        return true;
+      }
+      const jwt = bearerToken(req);
+      const userId = await userFrom(req, env);
+      if (!userId) throw new HttpError(401, 'Sign in to connect accounts.', 'signin');
+      const user = { id: userId, jwt };
+      if (path === '/api/connections') {
+        if (req.method !== 'GET') throw new HttpError(405, 'Use GET');
+        send(res, 200, await connections(env, jwt));
+        return true;
+      }
+      guardPost(req, env, L.draft, 'connect', { needsAccess: false, userId });
+      if (action === 'start') {
+        if (platform === 'bluesky') throw new HttpError(404, 'Not found');
+        const { url, cookie } = connectStart(req, env, platform!, user);
+        res.setHeader('Set-Cookie', cookie);
+        send(res, 200, { url });
+        return true;
+      }
+      if (action === 'disconnect') {
+        await disconnect(env, user, platform!);
+        send(res, 200, { ok: true });
+        return true;
+      }
+      if (platform === 'bluesky' && !action) {
+        send(res, 200, await connectBluesky(env, user, await readJson(req)));
+        return true;
+      }
+      throw new HttpError(404, 'Not found');
+    }
+
     switch (path) {
       case '/api/health':
         send(res, 200, { ok: true });
@@ -181,8 +229,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
         throw new HttpError(404, 'Not found');
     }
   } catch (e) {
-    const err = e instanceof HttpError ? e : new HttpError(500, 'Server error');
-    if (!(e instanceof HttpError)) console.error('[api]', e);
+    // Errors from the connect flow and the collector carry their own status and message
+    const err = e instanceof HttpError ? e : e instanceof UpstreamError && e.status >= 400 && e.status < 600 ? new HttpError(e.status, e.message) : new HttpError(500, 'Server error');
+    if (!(e instanceof HttpError) && !(e instanceof UpstreamError)) console.error('[api]', e);
     if (err.status === 429) {
       const secs = /in (\d+) seconds/.exec(err.message)?.[1];
       if (secs) res.setHeader('Retry-After', secs);

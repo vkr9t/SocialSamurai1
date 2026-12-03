@@ -77,11 +77,29 @@ export interface InboxItem {
   read: boolean;
 }
 
+/** Accounts you can connect to publish approved replies. */
+export type ConnectPlatform = 'x' | 'reddit' | 'bluesky';
+
 export interface SocialAccount {
-  platform: PlatformType;
-  /** In the preview, a connection is simulated — no real sign-in happens. */
+  platform: ConnectPlatform;
   connected: boolean;
   handle?: string;
+  /** Preview only: no real sign-in happened */
+  simulated?: boolean;
+  /** When it was connected (ISO) */
+  since?: string;
+  /** This server can connect it (its app keys are set) */
+  available?: boolean;
+  /** How to make it available, when it isn't */
+  setup?: string;
+}
+
+/** GET /api/connections */
+export interface ConnectionsResponse {
+  /** Tokens can be stored (CONNECT_ENCRYPTION_KEY is set) */
+  ready: boolean;
+  setup?: string;
+  accounts: SocialAccount[];
 }
 
 export interface NotificationItem {

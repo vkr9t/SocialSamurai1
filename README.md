@@ -106,6 +106,25 @@ Both are in Automations.
 Code: `server/discover/sources/*.ts` (one file per source), `server/discover/index.ts` (combining
 and de-duplicating), `server/discover/score.ts` (rule-based scoring and the "why").
 
+### Connecting accounts
+
+Settings → Connections links the accounts approved replies will be published through.
+
+| Platform | How it connects | Server setup |
+| --- | --- | --- |
+| X | OAuth 2.0 with PKCE on X's own sign-in page (scopes: read, post, stay signed in) | `X_CLIENT_ID` (+ `X_CLIENT_SECRET`), callback `<site>/api/connect/x/callback` |
+| Reddit | OAuth 2.0 on Reddit's sign-in page, permanent grant (identity, submit, read) | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` of a "web app", redirect `<site>/api/connect/reddit/callback` |
+| Bluesky | An app password, checked by signing in | none |
+
+Every connection also needs `CONNECT_ENCRYPTION_KEY`: tokens are encrypted on the server
+(AES-256-GCM) before they're stored in the `connections` table (`supabase/migrations/…_connections.sql`),
+where row-level security keeps each user to their own rows. The sign-in round trip is protected by a
+random `state` and a PKCE verifier carried in a short-lived, encrypted, HttpOnly cookie, so a sign-in
+can't be completed for someone else. Disconnecting deletes the row and revokes the token at the
+platform. Without accounts configured, the preview simulates connections.
+
+Code: `server/connect/` (`flow.ts` for the steps, `providers.ts` per platform, `crypto.ts`, `store.ts`).
+
 ### Respond: AI reply drafts
 
 Reply Studio asks Claude (`claude-opus-5-5`) for a reply in all six tones at once, using the thread and your brand profile, plus a one-line note on whether mentioning your product fits. Set `ANTHROPIC_API_KEY` in `.env.local`. Without it, Reply Studio says so and you write the reply yourself. Nothing is ever posted automatically.

@@ -1,42 +1,70 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Plus, ShieldCheck, X as XIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { PersonalityId, PlatformType, SourceInfo } from '../../types';
+import type { ConnectPlatform, PersonalityId, SourceInfo } from '../../types';
 import { PERSONALITIES } from '../../components/Site/content';
 import { openCookieSettings } from '../../lib/consent';
 import { Dialog } from '../Shell';
-import { Btn, Card, Field, PageHeader, RedditGlyph, SectionTitle, SourceGlyph, Tag, Toggle, XGlyph, cx, inputCls } from '../ui';
+import { Btn, Card, Field, PageHeader, SectionTitle, SourceGlyph, Tag, Toggle, cx, inputCls } from '../ui';
 
 /* ================================================================== */
 /* Connections                                                         */
 /* ================================================================== */
 
-const PLATFORM_INFO: Record<PlatformType, { name: string; does: string[] }> = {
-  x: { name: 'X', does: ['Search public posts for your keywords', 'Publish replies and posts you approve', 'Read mentions for your inbox'] },
-  reddit: { name: 'Reddit', does: ['Search subreddits for your keywords', 'Publish comments and posts you approve', 'Read replies for your inbox'] },
+const PLATFORM_INFO: Record<ConnectPlatform, { name: string; does: string[]; how: string }> = {
+  x: { name: 'X', does: ['Publish replies you approve', 'Post from your Create drafts', 'Read your account name'], how: 'Signs in on X — SocialSamurai never sees your password.' },
+  reddit: { name: 'Reddit', does: ['Publish comments you approve', 'Post to subreddits you choose', 'Read your account name'], how: 'Signs in on Reddit — SocialSamurai never sees your password.' },
+  bluesky: { name: 'Bluesky', does: ['Publish replies you approve', 'Uses an app password you can revoke any time', 'Read your account name'], how: 'Uses an app password from Bluesky’s settings, stored encrypted.' },
 };
 
+const since = (iso?: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
 export const Connections: React.FC = () => {
-  const { accounts, connectAccount, disconnectAccount } = useApp();
-  const [pending, setPending] = useState<PlatformType | null>(null);
+  const { accounts, connectAccount, disconnectAccount, realConnections, connectionsInfo, accountsEnabled, user, setAuthScreen } = useApp();
+  const [pending, setPending] = useState<ConnectPlatform | null>(null);
+  const [bluesky, setBluesky] = useState(false);
+  const [busy, setBusy] = useState<ConnectPlatform | null>(null);
+
+  const connect = (p: ConnectPlatform) => {
+    if (!accountsEnabled) return setPending(p);
+    if (!user) return setAuthScreen('signin');
+    if (p === 'bluesky') return setBluesky(true);
+    setBusy(p);
+    connectAccount(p);
+  };
 
   return (
     <div>
       <PageHeader title="Connections" lead="Link the accounts you publish through, and see where SocialSamurai looks for conversations." />
-      <div className="grid gap-4 md:grid-cols-2">
+      {accountsEnabled && !user && (
+        <Card className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[14px] text-steel/75">Sign in to connect your real accounts. Connections are saved to your SocialSamurai account.</p>
+          <Btn variant="primary" onClick={() => setAuthScreen('signin')}>
+            Sign in
+          </Btn>
+        </Card>
+      )}
+      {realConnections && connectionsInfo && !connectionsInfo.ready && (
+        <Card className="mb-5">
+          <p className="text-[14px] font-medium text-paper">Connections aren’t available on this server yet</p>
+          <p className="mt-1 text-[13.5px] leading-relaxed text-steel/70">{connectionsInfo.setup}</p>
+        </Card>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {accounts.map((a) => {
           const info = PLATFORM_INFO[a.platform];
+          const unavailable = realConnections && a.available === false;
           return (
             <Card key={a.platform} className="flex flex-col">
               <div className="flex items-center gap-3">
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.07] text-paper">
-                  {a.platform === 'x' ? <XGlyph className="h-5 w-5" /> : <RedditGlyph className="h-6 w-6" />}
+                  <SourceGlyph source={a.platform} className={a.platform === 'reddit' ? 'h-6 w-6' : 'h-5 w-5'} />
                 </span>
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <p className="text-[16px] font-semibold text-paper">{info.name}</p>
-                  <p className="text-[13px] text-steel/65">{a.connected ? a.handle : 'Not connected'}</p>
+                  <p className="truncate text-[13px] text-steel/65">{a.connected ? `${a.handle}${a.since ? ` · since ${since(a.since)}` : ''}` : unavailable ? 'Not set up on this server' : 'Not connected'}</p>
                 </div>
-                {a.connected ? <Tag tone="violet">Connected · simulated</Tag> : <Tag tone="muted">Not connected</Tag>}
+                {a.connected ? <Tag tone="violet">{a.simulated ? 'Connected · simulated' : 'Connected'}</Tag> : <Tag tone="muted">{unavailable ? 'Unavailable' : 'Not connected'}</Tag>}
               </div>
               <ul className="mt-5 flex-1 space-y-2 text-[13.5px] text-steel/75">
                 {info.does.map((d) => (
@@ -46,14 +74,30 @@ export const Connections: React.FC = () => {
                   </li>
                 ))}
               </ul>
-              <div className="mt-6">
+              {unavailable && a.setup ? (
+                <p className="mt-5 rounded-xl bg-white/[0.04] p-3 text-[12.5px] leading-relaxed text-steel/65">
+                  {a.setup}
+                  {a.platform !== 'bluesky' && (
+                    <>
+                      {' '}
+                      Callback URL:{' '}
+                      <code className="break-all font-mono text-[11.5px] text-paper">
+                        {window.location.origin}/api/connect/{a.platform}/callback
+                      </code>
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p className="mt-5 text-[12.5px] text-steel/55">{info.how}</p>
+              )}
+              <div className="mt-4">
                 {a.connected ? (
                   <Btn variant="secondary" onClick={() => disconnectAccount(a.platform)}>
                     Disconnect
                   </Btn>
                 ) : (
-                  <Btn variant="primary" onClick={() => setPending(a.platform)}>
-                    Connect {info.name}
+                  <Btn variant="primary" disabled={unavailable || busy === a.platform} onClick={() => connect(a.platform)}>
+                    {busy === a.platform ? 'Opening sign-in…' : `Connect ${info.name}`}
                   </Btn>
                 )}
               </div>
@@ -64,15 +108,18 @@ export const Connections: React.FC = () => {
       <Card className="mt-6 flex items-start gap-4">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-samurai" aria-hidden="true" />
         <p className="text-[14px] leading-relaxed text-steel/75">
-          Live connections will use each platform’s official sign-in, so SocialSamurai never sees your password. Publishing always needs your approval, and you can disconnect at any time.
+          X and Reddit use their own sign-in pages, so SocialSamurai never sees your password. Account tokens are encrypted on the server and only ever used for posts you approve.
+          Disconnecting deletes them and revokes the access.
         </p>
       </Card>
 
       <DiscoverySources />
 
+      <BlueskyDialog open={bluesky} onClose={() => setBluesky(false)} />
+
       <Dialog open={!!pending} onClose={() => setPending(null)} title={`Connect ${pending ? PLATFORM_INFO[pending].name : ''}`}>
         <p className="text-[14.5px] leading-relaxed text-steel/75">
-          Live {pending ? PLATFORM_INFO[pending].name : ''} connections are in development. In the preview you can simulate a connection to explore the full workflow — no account is linked and nothing is posted.
+          This preview runs without accounts, so connections can only be simulated here — no account is linked and nothing is posted.
         </p>
         <div className="mt-6 flex justify-end gap-2">
           <Btn variant="ghost" onClick={() => setPending(null)}>
@@ -90,6 +137,55 @@ export const Connections: React.FC = () => {
         </div>
       </Dialog>
     </div>
+  );
+};
+
+/** Connect Bluesky with an app password (checked by signing in). */
+const BlueskyDialog: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const { connectBluesky } = useApp();
+  const [handle, setHandle] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const err = await connectBluesky(handle, password);
+    setBusy(false);
+    if (err) setError(err);
+    else {
+      setPassword('');
+      onClose();
+    }
+  };
+  return (
+    <Dialog open={open} onClose={onClose} title="Connect Bluesky">
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-[14px] leading-relaxed text-steel/75">
+          In Bluesky, open Settings → Privacy and security → App passwords and create one for SocialSamurai. Don’t use your main password — an app password can be revoked any time.
+        </p>
+        <Field label="Handle" htmlFor="bs-handle">
+          <input id="bs-handle" className={inputCls} placeholder="you.bsky.social" autoComplete="username" value={handle} onChange={(e) => setHandle(e.target.value)} required />
+        </Field>
+        <Field label="App password" htmlFor="bs-pass">
+          <input id="bs-pass" type="password" className={inputCls} placeholder="xxxx-xxxx-xxxx-xxxx" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </Field>
+        {error && (
+          <p role="alert" className="text-[13.5px] text-[#ff8a8a]">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2 pt-2">
+          <Btn variant="ghost" onClick={onClose}>
+            Cancel
+          </Btn>
+          <Btn variant="primary" type="submit" disabled={busy}>
+            {busy ? 'Checking…' : 'Connect'}
+          </Btn>
+        </div>
+      </form>
+    </Dialog>
   );
 };
 

@@ -23,6 +23,12 @@ function supabaseFor(env: Env) {
   return client;
 }
 
+/** The raw Bearer token from the request, if any. */
+export function bearerToken(req: IncomingMessage): string {
+  const header = String(req.headers.authorization ?? '');
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+}
+
 /** The verified user id, or null (no token, invalid or expired token, or accounts off). */
 export async function userFrom(req: IncomingMessage, env: Env): Promise<string | null> {
   if (!accountsOn(env)) return null;
