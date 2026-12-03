@@ -29,7 +29,7 @@ import {
   INITIAL_SCHEDULED,
 } from '../data/mockData';
 import { PERSONALITIES } from '../components/Site/content';
-import { accessToken, accountsEnabled, supabase } from '../lib/supabase';
+import { accessToken, accountsEnabled, hasAuthHint, loadSupabase } from '../lib/supabase';
 import * as db from '../lib/db';
 
 export type AppEntry = 'signup' | 'login' | 'demo' | 'arena';
@@ -238,10 +238,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const currentViewRef = useRef(currentView);
   currentViewRef.current = currentView;
 
+  // Accounts load on demand: now if this browser may be signed in (or came from an email link),
+  // otherwise the first time sign-in opens. Anonymous visitors never download the client.
+  const listening = useRef(false);
+  const wantAccounts = accountsEnabled && (authScreen !== null || hasAuthHint());
   useEffect(() => {
-    if (!supabase) return;
+    if (!wantAccounts || listening.current) return;
+    listening.current = true;
+    let unsubscribe = () => {};
+    let cancelled = false;
     const toUser = (s: Session | null): AccountUser | null => (s?.user ? { id: s.user.id, email: s.user.email ?? '' } : null);
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    void loadSupabase().then((supabase) => {
+      if (!supabase || cancelled) return;
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
       const next = toUser(session);
       if (event === 'PASSWORD_RECOVERY') setAuthScreen('new-password');
       if (event === 'SIGNED_OUT') {
@@ -257,12 +266,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Defer: Supabase recommends not awaiting other Supabase calls inside this callback
         window.setTimeout(() => void openAccount(next), 0);
       }
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
     });
-    return () => data.subscription.unsubscribe();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      cancelled = true;
+      listening.current = false;
+      unsubscribe();
+    };
+  }, [wantAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signOut = async () => {
-    await supabase?.auth.signOut();
+    await (await loadSupabase())?.auth.signOut();
     setView('landing');
     window.scrollTo({ top: 0 });
     toast('Signed out');

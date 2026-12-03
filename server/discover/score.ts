@@ -10,7 +10,7 @@ const INTENT_RULES: { intent: Intent; score: number; test: RegExp; reason: strin
   {
     intent: 'Asking for a tool',
     score: 95,
-    test: /\b(any|looking for|need|recommend\w*|suggest\w*|know of)\b[^.?!\n]{0,60}\b(tool|app|software|service|platform|saas|solution|product)s?\b|\bis there (a|an|any) (tool|app|service|way|software)\b|\bwhat (tool|app|software|service)s? (do|should|would|are)\b/i,
+    test: /\b(any|looking for|need|recommend\w*|suggest\w*|know of)\b[^.?!\n]{0,60}\b(tool|app|software|service|platform|saas|solution|product)s?\b|\bis there (a|an|any) (tool|app|service|software|platform)\b|\bwhat (tool|app|software|service)s? (do|should|would|are)\b/i,
     reason: 'Asks directly for a tool',
   },
   {
@@ -22,7 +22,7 @@ const INTENT_RULES: { intent: Intent; score: number; test: RegExp; reason: strin
   {
     intent: 'Seeking advice',
     score: 70,
-    test: /\bhow (do|can|should|would) (i|we|you)\b|\bany (tips|advice|ideas|recommendations|suggestions)\b|\bwhat('s| is) the best way\b|\bwhere (do|can|should) (i|we)\b/i,
+    test: /\bhow (do|can|should|would) (i|we|you)\b|\bis there (a|any) (good |easy |simple |better )?way\b|\bany (tips|advice|ideas|recommendations|suggestions)\b|\bwhat('s| is) the best way\b|\bwhere (do|can|should) (i|we)\b/i,
     reason: 'Is asking for advice or recommendations',
   },
   {

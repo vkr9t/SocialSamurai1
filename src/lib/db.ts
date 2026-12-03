@@ -4,11 +4,12 @@
  * the background; these functions throw on failure so the caller can tell the user.
  */
 import type { BrandProfile, Draft, NotificationItem, Opportunity, PersonalityId, ReplyTone, ScheduledPost } from '../types';
-import { supabase } from './supabase';
+import { loadSupabase } from './supabase';
 
-const db = () => {
-  if (!supabase) throw new Error('Accounts are not configured');
-  return supabase;
+const db = async () => {
+  const sb = await loadSupabase();
+  if (!sb) throw new Error('Accounts are not configured');
+  return sb;
 };
 
 /** Throw on a failed write. */
@@ -40,7 +41,7 @@ export interface UserData {
 
 /** Everything the app needs for one user, in one round of parallel queries. */
 export async function loadUserData(userId: string): Promise<UserData> {
-  const s = db();
+  const s = await db();
   const [profile, keywords, opportunities, drafts, scheduled, notifications] = await Promise.all([
     s.from('profiles').select('*').eq('id', userId).single(),
     s.from('keywords').select('phrase, created_at').order('created_at'),
@@ -92,20 +93,20 @@ export async function loadUserData(userId: string): Promise<UserData> {
 }
 
 export async function saveProfile(userId: string, patch: Partial<BrandProfile> & { onboarded?: boolean; settings?: object }) {
-  ok(await db().from('profiles').update(patch).eq('id', userId));
+  ok(await (await db()).from('profiles').update(patch).eq('id', userId));
 }
 
 export async function addKeyword(userId: string, phrase: string) {
-  ok(await db().from('keywords').upsert({ user_id: userId, phrase }, { onConflict: 'user_id,phrase', ignoreDuplicates: true }));
+  ok(await (await db()).from('keywords').upsert({ user_id: userId, phrase }, { onConflict: 'user_id,phrase', ignoreDuplicates: true }));
 }
 
 export async function removeKeyword(userId: string, phrase: string) {
-  ok(await db().from('keywords').delete().eq('user_id', userId).eq('phrase', phrase));
+  ok(await (await db()).from('keywords').delete().eq('user_id', userId).eq('phrase', phrase));
 }
 
 export async function replaceKeywords(userId: string, phrases: string[]) {
-  ok(await db().from('keywords').delete().eq('user_id', userId));
-  if (phrases.length) ok(await db().from('keywords').insert(phrases.map((phrase) => ({ user_id: userId, phrase }))));
+  ok(await (await db()).from('keywords').delete().eq('user_id', userId));
+  if (phrases.length) ok(await (await db()).from('keywords').insert(phrases.map((phrase) => ({ user_id: userId, phrase }))));
 }
 
 /** Save newly discovered conversations; existing ones keep their status (only their data refreshes). */
@@ -115,41 +116,41 @@ export async function saveDiscovered(userId: string, found: Opportunity[], known
     const { status: _status, drafts: _drafts, draftAdvice: _advice, ...data } = o;
     return { user_id: userId, id: o.id, data, status: known.get(o.id) ?? 'new' };
   });
-  ok(await db().from('opportunities').upsert(rows, { onConflict: 'user_id,id' }));
+  ok(await (await db()).from('opportunities').upsert(rows, { onConflict: 'user_id,id' }));
 }
 
 export async function setOpportunityStatus(userId: string, id: string, status: Opportunity['status']) {
-  ok(await db().from('opportunities').update({ status }).eq('user_id', userId).eq('id', id));
+  ok(await (await db()).from('opportunities').update({ status }).eq('user_id', userId).eq('id', id));
 }
 
 export async function restoreDismissed(userId: string) {
-  ok(await db().from('opportunities').update({ status: 'new' }).eq('user_id', userId).eq('status', 'dismissed'));
+  ok(await (await db()).from('opportunities').update({ status: 'new' }).eq('user_id', userId).eq('status', 'dismissed'));
 }
 
 export async function saveDraft(userId: string, opportunityId: string, tone: ReplyTone, body: string, status: Draft['status']) {
-  ok(await db().from('drafts').upsert({ user_id: userId, opportunity_id: opportunityId, tone, body, status }, { onConflict: 'user_id,opportunity_id' }));
+  ok(await (await db()).from('drafts').upsert({ user_id: userId, opportunity_id: opportunityId, tone, body, status }, { onConflict: 'user_id,opportunity_id' }));
 }
 
 export async function deleteDraft(userId: string, opportunityId: string) {
-  ok(await db().from('drafts').delete().eq('user_id', userId).eq('opportunity_id', opportunityId));
+  ok(await (await db()).from('drafts').delete().eq('user_id', userId).eq('opportunity_id', opportunityId));
 }
 
 export async function addScheduled(userId: string, p: Omit<ScheduledPost, 'id'>): Promise<string> {
   const row = must(
-    await db().from('scheduled_posts').insert({ user_id: userId, platform: p.platform, content: p.content, scheduled_for: p.when, status: p.status }).select('id').single(),
+    await (await db()).from('scheduled_posts').insert({ user_id: userId, platform: p.platform, content: p.content, scheduled_for: p.when, status: p.status }).select('id').single(),
   );
   return row.id as string;
 }
 
 export async function removeScheduled(userId: string, id: string) {
-  ok(await db().from('scheduled_posts').delete().eq('user_id', userId).eq('id', id));
+  ok(await (await db()).from('scheduled_posts').delete().eq('user_id', userId).eq('id', id));
 }
 
 export async function addNotification(userId: string, title: string, message: string): Promise<string> {
-  const row = must(await db().from('notifications').insert({ user_id: userId, title, message }).select('id').single());
+  const row = must(await (await db()).from('notifications').insert({ user_id: userId, title, message }).select('id').single());
   return row.id as string;
 }
 
 export async function markNotificationsRead(userId: string) {
-  ok(await db().from('notifications').update({ read: true }).eq('user_id', userId).eq('read', false));
+  ok(await (await db()).from('notifications').update({ read: true }).eq('user_id', userId).eq('read', false));
 }

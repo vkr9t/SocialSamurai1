@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp, type AuthScreen } from '../context/AppContext';
-import { supabase } from '../lib/supabase';
+import { accountsEnabled, loadSupabase } from '../lib/supabase';
 
 const field =
   'w-full rounded-xl bg-black/50 px-4 py-3 text-[15px] text-paper ring-1 ring-white/12 placeholder:text-steel/40 focus:outline-none focus:ring-2 focus:ring-samurai/70';
@@ -41,7 +41,7 @@ export const AuthDialog: React.FC = () => {
     return () => window.removeEventListener('keydown', esc);
   }, [screen, setAuthScreen]);
 
-  if (!screen || !supabase) return null;
+  if (!screen || !accountsEnabled) return null;
   const t = TITLES[screen];
   const redirectTo = window.location.origin;
 
@@ -51,20 +51,22 @@ export const AuthDialog: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
+      const supabase = await loadSupabase();
+      if (!supabase) throw new Error('Accounts are not configured.');
       if (screen === 'signin') {
-        const { error } = await supabase!.auth.signInWithPassword({ email: email.trim(), password });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
         // onAuthStateChange in AppContext loads the workspace and closes this dialog
       } else if (screen === 'signup') {
-        const { data, error } = await supabase!.auth.signUp({ email: email.trim(), password, options: { data: { name: name.trim() }, emailRedirectTo: redirectTo } });
+        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { name: name.trim() }, emailRedirectTo: redirectTo } });
         if (error) throw error;
         if (!data.session) setSent(`We sent a confirmation link to ${email.trim()}. Open it to finish creating your account.`);
       } else if (screen === 'reset') {
-        const { error } = await supabase!.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
         if (error) throw error;
         setSent(`If ${email.trim()} has an account, a reset link is on its way.`);
       } else {
-        const { error } = await supabase!.auth.updateUser({ password });
+        const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
         toast('Password updated');
         setAuthScreen(null);
