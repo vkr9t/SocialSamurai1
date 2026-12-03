@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bookmark, BookmarkCheck, ExternalLink, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { useApp, type DiscoverState } from '../../context/AppContext';
 import type { Opportunity, SourceType } from '../../types';
-import { Btn, Card, Empty, PageHeader, PlatformBadge, SOURCE_NAME, ScoreDial, Tag, cx } from '../ui';
+import { Btn, Card, Empty, PageHeader, PlatformBadge, SOURCE_NAME, SOURCE_ORDER, ScoreDial, Tag, cx } from '../ui';
 
 const SIGNAL_LABELS: [keyof Opportunity['signals'], string][] = [
   ['relevance', 'Keyword relevance'],
@@ -37,7 +37,7 @@ const timeAgo = (iso: string) => {
 };
 
 /** One line per source: what was searched, what wasn't, and why. */
-const SourceBar: React.FC<{ state: DiscoverState }> = ({ state }) => {
+const SourceBar: React.FC<{ state: DiscoverState; onSetup: () => void }> = ({ state, onSetup }) => {
   if (state.status === 'loading' && !state.live) return <p className="mb-5 text-[13px] text-steel/70">Searching for conversations…</p>;
   if (state.status === 'error') return <p className="mb-5 rounded-xl bg-white/[0.04] px-4 py-3 text-[13px] text-paper">Search failed: {state.error}</p>;
   if (!state.sources.length) return null;
@@ -51,8 +51,13 @@ const SourceBar: React.FC<{ state: DiscoverState }> = ({ state }) => {
           />
           <span className="text-paper/85">{SOURCE_NAME[s.source]}</span>
           {s.state === 'ok' && <span>{s.found} found</span>}
-          {s.state === 'not_configured' && <span>not connected — add API keys</span>}
-          {s.state === 'error' && <span>error: {s.message}</span>}
+          {s.state === 'ok' && s.message && <span className="text-steel/50">· {s.message}</span>}
+          {s.state === 'not_configured' && (
+            <button type="button" onClick={onSetup} className="underline decoration-white/25 underline-offset-4 hover:text-paper">
+              not on — how to switch it on
+            </button>
+          )}
+          {s.state === 'error' && <span className="max-w-[46ch] truncate">error: {s.message}</span>}
         </li>
       ))}
     </ul>
@@ -108,11 +113,11 @@ export const Opportunities: React.FC = () => {
         }
       />
 
-      <SourceBar state={discoverState} />
+      <SourceBar state={discoverState} onSetup={() => setCurrentView('connections')} />
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label="Source" className="inline-flex rounded-full p-1 ring-1 ring-white/12">
-          {(['all', 'reddit', 'x', 'hn'] as Filter[]).map((f) => (
+          {(['all', ...SOURCE_ORDER.filter((s) => opportunities.some((o) => o.platform === s && o.status !== 'dismissed'))] as Filter[]).map((f) => (
             <button
               key={f}
               type="button"

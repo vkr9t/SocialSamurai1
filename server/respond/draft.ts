@@ -20,7 +20,7 @@ The goal is to be genuinely useful to the person in the thread. A reply that onl
 - Answer what they actually asked, with something specific they can use, before anything else.
 - Mention the product only when it really fits what they asked for. When you mention it, say plainly that it's the writer's own product ("I build X", "disclosure: I work on X"). Never pretend to be an independent user.
 - If the product doesn't fit, write a helpful reply that doesn't mention it at all.
-- Match the platform. X replies are short and must be 280 characters or fewer. Reddit and Hacker News readers dislike marketing language, so write like a knowledgeable person in the community.
+- Match the platform. X replies are short and must be 280 characters or fewer; Bluesky replies must be 300 characters or fewer. Reddit and Hacker News readers dislike marketing language, so write like a knowledgeable person in the community. On Stack Exchange, write an answer that fully answers the question on its own terms (steps, trade-offs, alternatives); a product mention is only acceptable inside a genuinely complete answer and must disclose the affiliation, as the site requires.
 - No hashtags, no emoji, no exclamation-mark hype, no "Great question". No links, since the writer adds them if they want.
 - Don't invent facts about the product beyond its description, and don't invent numbers or customer stories.
 
@@ -49,13 +49,19 @@ const OUTPUT = betaJSONSchemaOutputFormat({
   additionalProperties: false,
 } as const);
 
-const PLATFORM: Record<DraftRequest['opportunity']['platform'], string> = { x: 'X (reply, 280 characters max)', reddit: 'Reddit', hn: 'Hacker News' };
+const PLATFORM: Record<DraftRequest['opportunity']['platform'], string> = {
+  x: 'X (reply, 280 characters max)',
+  reddit: 'Reddit',
+  hn: 'Hacker News',
+  bluesky: 'Bluesky (reply, 300 characters max)',
+  stackexchange: 'Stack Exchange (an answer to the question)',
+};
 
 export function parseDraftRequest(body: unknown): DraftRequest {
   const b = (body ?? {}) as Partial<DraftRequest>;
   const o = b.opportunity;
   if (!o || typeof o.text !== 'string' || !o.text.trim()) throw new Error('Missing the conversation to reply to.');
-  if (!['x', 'reddit', 'hn'].includes(o.platform)) throw new Error('Unknown platform.');
+  if (!Object.hasOwn(PLATFORM, o.platform)) throw new Error('Unknown platform.');
   const s = (v: unknown, max: number) => String(v ?? '').slice(0, max);
   return {
     opportunity: {

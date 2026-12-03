@@ -135,8 +135,8 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 ];
 
 export const INITIAL_RULES: AutomationRule[] = [
-  { id: 'r1', title: 'Morning scan', description: 'Check your keywords on X and Reddit every morning at 8:00.', enabled: true },
-  { id: 'r2', title: 'High-score alerts', description: 'Notify me when a conversation scores 85 or higher.', enabled: true },
+  { id: 'r1', title: 'Keep watch', description: 'Search your keywords again every 30 minutes while SocialSamurai is open, and when you come back to it.', enabled: true },
+  { id: 'r2', title: 'High-score alerts', description: 'Notify me when a new conversation scores 85 or higher.', enabled: true },
   { id: 'r3', title: 'Prepare drafts', description: 'Draft a reply for every alert, ready for review.', enabled: false },
   { id: 'r4', title: 'Weekly summary', description: 'Friday recap of replies, posts and what earned a response.', enabled: false },
 ];

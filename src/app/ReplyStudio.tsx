@@ -73,7 +73,7 @@ export const ReplyStudio: React.FC = () => {
     if (fresh) setText(fresh[tone]);
   };
   const approved = existing?.status === 'approved' && existing.text === text;
-  const limit = o.platform === 'x' ? 280 : 10000;
+  const limit = o.platform === 'x' ? 280 : o.platform === 'bluesky' ? 300 : 10000;
 
   return (
     <Dialog open={!!studioFor} onClose={closeStudio} title="Reply Studio" wide>
@@ -172,10 +172,10 @@ export const ReplyStudio: React.FC = () => {
             )}
             <span className={cx('tabular-nums', text.length > limit ? 'text-paper' : 'text-steel/55')}>
               {text.length}
-              {o.platform === 'x' && ` / ${limit}`}
+              {(o.platform === 'x' || o.platform === 'bluesky') && ` / ${limit}`}
             </span>
           </div>
-          {text.length > limit && <p className="mt-1 text-[12.5px] text-paper">Too long for X — shorten it or choose Concise.</p>}
+          {text.length > limit && <p className="mt-1 text-[12.5px] text-paper">Too long for {o.platform === 'x' ? 'X' : 'Bluesky'} — shorten it or choose Concise.</p>}
 
           <div className="mt-6 flex flex-wrap items-center gap-2">
             <Btn variant="primary" disabled={!text.trim() || text.length > limit || approved} onClick={() => approveDraft(o.id, tone, text)}>
@@ -199,6 +199,10 @@ export const ReplyStudio: React.FC = () => {
           <p className="mt-4 text-[12.5px] leading-relaxed text-steel/60">
             {o.platform === 'hn'
               ? 'Hacker News has no posting API — copy your approved reply and post it on the thread yourself.'
+              : o.platform === 'stackexchange'
+              ? 'Post it as an answer yourself, only if it fully answers the question — and say you build the product, as Stack Exchange requires.'
+              : o.platform === 'bluesky'
+              ? 'Copy your approved reply and post it on Bluesky yourself.'
               : anyConnected
               ? 'Connection is simulated in the preview — approving won’t post anything.'
               : 'Nothing is posted from the preview. Publishing arrives with live X and Reddit connections.'}

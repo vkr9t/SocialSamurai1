@@ -133,6 +133,9 @@ interface AppContextType {
   toast: (text: string) => void;
 }
 
+
+/** How often Keep watch searches again */
+const WATCH_MS = 30 * 60_000;
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const nowLabel = () => new Date().toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -158,6 +161,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [discoverState, setDiscoverState] = useState<DiscoverState>({ status: 'idle', live: false, sources: [] });
   const discovering = useRef(false);
+  /** When the last search finished (for Keep watch) */
+  const lastRun = useRef(Date.now());
   const [draftJobs, setDraftJobs] = useState<Record<string, DraftJob>>({});
   const [draftsLeft, setDraftsLeft] = useState<number | null>(null);
   const [locked, setLocked] = useState(false);
@@ -404,6 +409,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     discovering.current = true;
+    // What was already known, so only genuinely new finds raise an alert
+    const known = new Set(opportunities.map((o) => o.id));
+    const alertsOn = !!rules.find((r) => r.id === 'r2')?.enabled && (discoverState.live || !!userRef.current);
     setDiscoverState((s) => ({ ...s, status: 'loading', error: undefined }));
     try {
       const res = await api('/api/discover', { keywords, profile: { product: profile.product, audience: profile.audience } });
@@ -424,6 +432,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setOpportunities([...merged, ...carried]);
       persist((uid) => db.saveDiscovered(uid, merged, new Map(merged.map((o) => [o.id, o.status]))));
       setDiscoverState({ status: 'done', live: true, sources: data.sources ?? [], ranAt: data.ranAt });
+      lastRun.current = Date.now();
+      // High-score alerts: a notification for new conversations scoring 85 or more
+      const alerts = alertsOn ? fresh.filter((o) => o.score >= 85 && !known.has(o.id)).sort((a, b) => b.score - a.score) : [];
+      if (alerts.length) {
+        const top = alerts[0];
+        const where = top.community ?? top.handle;
+        notify(
+          alerts.length === 1 ? 'A conversation worth joining' : `${alerts.length} conversations worth joining`,
+          `${top.score}/100${where ? ` · ${where}` : ''}: “${top.text.slice(0, 100)}${top.text.length > 100 ? '…' : ''}”`,
+        );
+        toast(alerts.length === 1 ? 'New high-scoring conversation' : `${alerts.length} new high-scoring conversations`);
+      }
     } catch (e) {
       setDiscoverState((s) => ({ ...s, status: 'error', error: (e as Error).message || 'Search failed' }));
     } finally {
@@ -440,6 +460,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void runDiscover();
     }
   }, [inApp, onboardingComplete, loadingAccount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep watch (rule r1): search again on a timer while the app is open, and when you come back to
+  // the tab after a while. The server caches results for a few minutes, so this stays light.
+  const runLatest = useRef(runDiscover);
+  useEffect(() => {
+    runLatest.current = runDiscover;
+  });
+  const watching = !!rules.find((r) => r.id === 'r1')?.enabled;
+  useEffect(() => {
+    if (!inApp || !onboardingComplete || loadingAccount || !watching) return;
+    const due = () => document.visibilityState === 'visible' && Date.now() - lastRun.current >= WATCH_MS;
+    const tick = window.setInterval(() => due() && void runLatest.current(), 60_000);
+    const back = () => due() && void runLatest.current();
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [inApp, onboardingComplete, loadingAccount, watching]);
 
   const value: AppContextType = {
     currentView,

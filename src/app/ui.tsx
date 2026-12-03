@@ -93,13 +93,47 @@ export const HnGlyph: React.FC<{ className?: string }> = ({ className = 'h-3.5 w
   </svg>
 );
 
+/** Stack Exchange: stacked bars over a speech tail (a simple generic mark). */
+export const StackExchangeGlyph: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.5' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+    <rect x="3" y="3" width="18" height="4" rx="1.4" />
+    <rect x="3" y="8.6" width="18" height="4" rx="1.4" />
+    <rect x="3" y="14.2" width="18" height="4" rx="1.4" />
+    <path d="M14 18.2h4.2L14 22z" />
+  </svg>
+);
+
+/** Bluesky: a simple butterfly. */
+export const BlueskyGlyph: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.5' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+    <path d="M12 10.6C10.6 7.8 6.9 2.9 3.9 2.9 2 2.9 2 4.6 2 6c0 1.6.9 6.2 3.6 7.3 1.4.6 3 .5 4.3.1-2.7.8-5.4 2.3-3.1 5.4 2.6 3.4 4.5-.4 5.2-2.6.7 2.2 2.6 6 5.2 2.6 2.3-3.1-.4-4.6-3.1-5.4 1.3.4 2.9.5 4.3-.1C21.1 12.2 22 7.6 22 6c0-1.4 0-3.1-1.9-3.1-3 0-6.7 4.9-8.1 7.7z" />
+  </svg>
+);
+
 // eslint-disable-next-line react-refresh/only-export-components
-export const SOURCE_NAME: Record<SourceType, string> = { x: 'X', reddit: 'Reddit', hn: 'Hacker News' };
+export const SOURCE_NAME: Record<SourceType, string> = { x: 'X', reddit: 'Reddit', hn: 'Hacker News', bluesky: 'Bluesky', stackexchange: 'Stack Exchange' };
+
+/** The order sources are listed in. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const SOURCE_ORDER: SourceType[] = ['reddit', 'x', 'bluesky', 'stackexchange', 'hn'];
+
+export const SourceGlyph: React.FC<{ source: SourceType; className?: string }> = ({ source, className }) =>
+  source === 'x' ? (
+    <XGlyph className={className} />
+  ) : source === 'hn' ? (
+    <HnGlyph className={className} />
+  ) : source === 'bluesky' ? (
+    <BlueskyGlyph className={className} />
+  ) : source === 'stackexchange' ? (
+    <StackExchangeGlyph className={className} />
+  ) : (
+    <RedditGlyph className={className} />
+  );
 
 export const PlatformBadge: React.FC<{ platform: SourceType; withLabel?: boolean }> = ({ platform, withLabel }) => (
   <span className="inline-flex items-center gap-1.5 text-[12.5px] text-steel/80">
     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.07] text-paper">
-      {platform === 'x' ? <XGlyph /> : platform === 'hn' ? <HnGlyph /> : <RedditGlyph />}
+      <SourceGlyph source={platform} />
     </span>
     {withLabel ? SOURCE_NAME[platform] : <span className="sr-only">{SOURCE_NAME[platform]}</span>}
   </span>

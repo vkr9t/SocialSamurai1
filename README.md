@@ -78,17 +78,33 @@ npm run dev
 
 The application will be running at `http://localhost:5173`.
 
-### Discover: live search sources
+### Discover: the conversation collector
 
-`npm run dev` runs the site and the API together (`/api/discover`). Copy `.env.example` to `.env.local` to turn on more sources. Keys stay on the server.
+`npm run dev` runs the site and the API together (`/api/discover`). The collector searches every source
+that is switched on, drops duplicates (the same post found twice, or cross-posted), and scores what's
+left. Copy `.env.example` to `.env.local` to switch on more sources — keys stay on the server, and
+Settings → Connections shows which sources are on and how to switch on the rest.
 
-| Source | Keys needed | Notes |
-| --- | --- | --- |
-| Hacker News | none | Always on (Algolia HN Search API) |
-| Reddit | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | App-only OAuth; Reddit blocks unauthenticated search |
-| X | `X_BEARER_TOKEN` | Recent search is a paid X API product |
+| Source | Cost | Switch on with | Notes |
+| --- | --- | --- | --- |
+| Hacker News | free | always on | Algolia's HN search API |
+| Stack Exchange | free | always on (`STACKEXCHANGE_KEY` optional) | Reads the newest questions on Software Recommendations, Web Applications and Super User (`STACKEXCHANGE_SITES`) and matches your phrases locally — 3 requests per search however many phrases. 300 requests a day without a key, 10,000 with a free one. |
+| Reddit | free app | `REDDIT_CLIENT_ID` (+ `REDDIT_CLIENT_SECRET` for a "script" app) | Official OAuth API; Reddit no longer answers anonymous requests. Phrases are grouped into OR-searches. Commercial use needs Reddit's approval. |
+| Bluesky | free | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Search needs a signed-in session; use an app password, never the account password. |
+| X | paid | `X_BEARER_TOKEN` | Recent search is a paid X API plan; X has no search without signing in. Phrases are grouped into OR-queries to keep usage down. |
 
-Code: `server/discover/sources.ts` (search), `server/discover/score.ts` (rule-based scoring and the "why").
+How it stays polite and reliable (`server/discover/http.ts`): one request queue per host with a
+minimum gap, each site's rate-limit headers respected, retries with backoff on 429/5xx (honouring
+Retry-After), a timeout on every request, and a short cache so overlapping searches don't repeat
+calls. It only uses official APIs and public endpoints — nothing signs in as a person, disguises
+itself as a browser, or gets around a block.
+
+In the app, **Keep watch** searches again every 30 minutes while SocialSamurai is open (and when you
+come back to the tab), and **High-score alerts** notify you about new conversations scoring 85+.
+Both are in Automations.
+
+Code: `server/discover/sources/*.ts` (one file per source), `server/discover/index.ts` (combining
+and de-duplicating), `server/discover/score.ts` (rule-based scoring and the "why").
 
 ### Respond: AI reply drafts
 
@@ -164,7 +180,7 @@ SocialSamurai/
 │   ├── auth.ts              # Verifies the signed-in user's Supabase token
 │   ├── security.ts          # Access code, rate limits, daily AI caps, same-origin check
 │   ├── static.ts            # Production file serving: caching, compression, 404s
-│   ├── discover/            # Searches X and Reddit and scores conversations
+│   ├── discover/            # The collector: sources, polite HTTP client, scoring
 │   ├── respond/             # AI reply drafts (Claude)
 │   └── index.ts             # Production server (npm start)
 ├── supabase/migrations/     # Database tables and row-level security

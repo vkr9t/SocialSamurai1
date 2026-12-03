@@ -2,8 +2,11 @@
 
 export type PlatformType = 'x' | 'reddit';
 
-/** Where a discovered conversation came from. Hacker News is search-only (no publishing). */
-export type SourceType = PlatformType | 'hn';
+/**
+ * Where a discovered conversation came from. X and Reddit are the platforms you connect and publish
+ * through; the others are searched for conversations and you reply on the site yourself.
+ */
+export type SourceType = PlatformType | 'hn' | 'stackexchange' | 'bluesky';
 
 export type PersonalityId = 'strategist' | 'hunter' | 'creator' | 'warrior' | 'sensei' | 'ronin';
 
@@ -104,6 +107,18 @@ export interface SourceStatus {
   state: 'ok' | 'not_configured' | 'error';
   found: number;
   message?: string;
+}
+
+/** A discovery source and whether this server has it switched on (GET /api/sources). */
+export interface SourceInfo {
+  source: SourceType;
+  name: string;
+  ready: boolean;
+  cost: 'free' | 'free-key' | 'paid';
+  /** How to switch it on */
+  setup: string;
+  /** Replies can (one day) be published through SocialSamurai; otherwise you post them yourself */
+  publishes: boolean;
 }
 
 export interface DiscoverRequest {

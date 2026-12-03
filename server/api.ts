@@ -8,7 +8,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DiscoverRequest, DiscoverResponse } from '../src/types/index.ts';
 import { discover, parseDiscoverRequest } from './discover/index.ts';
-import type { Env } from './discover/sources.ts';
+import { sourceInfo, type Env } from './discover/sources.ts';
 import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
 import { accountsOn, userFrom } from './auth.ts';
 import {
@@ -104,6 +104,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
     switch (path) {
       case '/api/health':
         send(res, 200, { ok: true });
+        return true;
+
+      // Which discovery sources are switched on, and how to switch on the rest (no secrets in here)
+      case '/api/sources':
+        if (req.method !== 'GET') throw new HttpError(405, 'Use GET');
+        send(res, 200, { sources: sourceInfo(env) });
         return true;
 
       case '/api/session':

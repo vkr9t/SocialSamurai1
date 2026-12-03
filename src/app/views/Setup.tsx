@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Plus, ShieldCheck, X as XIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { PersonalityId, PlatformType } from '../../types';
+import type { PersonalityId, PlatformType, SourceInfo } from '../../types';
 import { PERSONALITIES } from '../../components/Site/content';
 import { Dialog } from '../Shell';
-import { Btn, Card, Field, PageHeader, RedditGlyph, SectionTitle, Tag, Toggle, XGlyph, cx, inputCls } from '../ui';
+import { Btn, Card, Field, PageHeader, RedditGlyph, SectionTitle, SourceGlyph, Tag, Toggle, XGlyph, cx, inputCls } from '../ui';
 
 /* ================================================================== */
 /* Connections                                                         */
@@ -21,7 +21,7 @@ export const Connections: React.FC = () => {
 
   return (
     <div>
-      <PageHeader title="Connections" lead="Link the accounts SocialSamurai discovers and publishes through. Supported: X and Reddit." />
+      <PageHeader title="Connections" lead="Link the accounts you publish through, and see where SocialSamurai looks for conversations." />
       <div className="grid gap-4 md:grid-cols-2">
         {accounts.map((a) => {
           const info = PLATFORM_INFO[a.platform];
@@ -67,6 +67,8 @@ export const Connections: React.FC = () => {
         </p>
       </Card>
 
+      <DiscoverySources />
+
       <Dialog open={!!pending} onClose={() => setPending(null)} title={`Connect ${pending ? PLATFORM_INFO[pending].name : ''}`}>
         <p className="text-[14.5px] leading-relaxed text-steel/75">
           Live {pending ? PLATFORM_INFO[pending].name : ''} connections are in development. In the preview you can simulate a connection to explore the full workflow — no account is linked and nothing is posted.
@@ -87,6 +89,66 @@ export const Connections: React.FC = () => {
         </div>
       </Dialog>
     </div>
+  );
+};
+
+const COST: Record<SourceInfo['cost'], string> = { free: 'Free', 'free-key': 'Free key', paid: 'Paid API' };
+
+/** Where conversations are collected from, read from the server (GET /api/sources). */
+const DiscoverySources: React.FC = () => {
+  const [list, setList] = useState<SourceInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/sources')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { sources: SourceInfo[] }) => live && setList(d.sources))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return (
+    <section className="mt-10" aria-labelledby="sources-h">
+      <SectionTitle>
+        <span id="sources-h">Where SocialSamurai looks</span>
+      </SectionTitle>
+      <p className="-mt-2 mb-4 max-w-[70ch] text-[13.5px] leading-relaxed text-steel/65">
+        Conversations are collected through each site’s official API or public endpoints — nothing signs in as you or scrapes behind a login. Sources are switched on with keys on the
+        server, in <code className="rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[12px] text-paper">.env.local</code>.
+      </p>
+      {failed ? (
+        <Card>
+          <p className="text-[14px] text-steel/70">Couldn’t reach the server to check the sources.</p>
+        </Card>
+      ) : !list ? (
+        <Card>
+          <p className="text-[14px] text-steel/60">Checking sources…</p>
+        </Card>
+      ) : (
+        <Card pad={false}>
+          <ul className="divide-y divide-white/[0.06]">
+            {list.map((s) => (
+              <li key={s.source} className="flex gap-4 p-4 sm:p-5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-paper">
+                  <SourceGlyph source={s.source} className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="text-[15px] font-semibold text-paper">{s.name}</span>
+                    <Tag tone="muted">{COST[s.cost]}</Tag>
+                    {!s.publishes && <span className="text-[12px] text-steel/50">you post replies yourself</span>}
+                  </p>
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-steel/70">{s.ready && s.cost !== 'free' ? 'Searching your keywords.' : s.setup}</p>
+                </div>
+                <div className="shrink-0">{s.ready ? <Tag tone="violet">On</Tag> : <Tag tone="muted">Off</Tag>}</div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </section>
   );
 };
 
