@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { ART, CAPABILITIES, FAQS, NAV, PERSONALITIES, PERSONALITY_PROMPT, PRICING, STATUS } from './content';
 import { CountUp, Logo, Opener, Reveal, Spotlight, Tag, Words, Wrap } from './kit';
 import { ramp, useMagnetic } from './motion';
+import { openCookieSettings } from '../../lib/consent';
 import { RoninCanvas } from './ronin/RoninCanvas';
 import { detectTier } from './ronin/capability';
 import { SPIRITS } from './ronin/spirits';
@@ -594,7 +595,13 @@ export const Footer: React.FC = () => {
       </Wrap>
       <Wrap className="flex flex-col gap-2 border-t si-line py-6 text-[13px] text-steel/60 sm:flex-row sm:justify-between">
         <p>© {new Date().getFullYear()} SocialSamurai · {STATUS.short}</p>
-        <p>Privacy policy and terms will be published before public launch.</p>
+        <p>
+          <button type="button" onClick={openCookieSettings} className="underline decoration-white/25 underline-offset-4 hover:text-paper">
+            Cookie settings
+          </button>
+          <span className="mx-2 text-steel/40">·</span>
+          Privacy policy and terms will be published before public launch.
+        </p>
       </Wrap>
     </footer>
   );

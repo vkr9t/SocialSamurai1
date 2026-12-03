@@ -6,6 +6,7 @@ import { ArenaFight, Controls, type FightResult } from '../../components/Battle/
 import { KINDS, LADDER, type Kind } from '../../components/Battle/engine/moves';
 import { drawPortrait } from '../../components/Battle/engine/render';
 import { Btn, Card, PageHeader, Tag } from '../ui';
+import { preferencesAllowed } from '../../lib/consent';
 
 type Phase = 'lobby' | 'playing' | 'results';
 
@@ -55,7 +56,8 @@ export const Arena: React.FC = () => {
     const isBest = r.score > best;
     if (isBest) {
       setBest(r.score);
-      try {
+      // Remembered on this device only with preferences consent
+      if (preferencesAllowed()) try {
         localStorage.setItem(BEST_KEY, String(r.score));
       } catch {
         /* private mode */
@@ -105,7 +107,7 @@ export const Arena: React.FC = () => {
                   </div>
                 </Stat>
                 <Stat label="Your best" value={best ? best.toLocaleString() : '—'}>
-                  <p className="mt-2 text-[12px] text-steel/55">{best ? 'Saved on this device' : 'Play a round to set one'}</p>
+                  <p className="mt-2 text-[12px] text-steel/55">{!best ? 'Play a round to set one' : preferencesAllowed() ? 'Saved on this device' : 'Kept for this visit (preferences cookies are off)'}</p>
                 </Stat>
                 {credits >= creditsMax && (
                   <p className="col-span-2 text-[12.5px] text-steel/60">You’ve earned today’s credits. Rounds still count for your best score.</p>

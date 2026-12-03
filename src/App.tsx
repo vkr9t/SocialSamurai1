@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { MarketingSite } from './components/Site/MarketingSite';
 import { AuthDialog } from './components/Auth';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { CookieBanner } from './components/CookieBanner';
 
 const AppShell = lazy(() => import('./AppShell'));
 
@@ -51,6 +52,7 @@ const AppContent: React.FC = () => {
         )}
       </ErrorBoundary>
       <AuthDialog />
+      <CookieBanner />
     </>
   );
 };

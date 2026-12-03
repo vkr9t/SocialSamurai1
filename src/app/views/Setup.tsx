@@ -3,6 +3,7 @@ import { Lock, Plus, ShieldCheck, X as XIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { PersonalityId, PlatformType, SourceInfo } from '../../types';
 import { PERSONALITIES } from '../../components/Site/content';
+import { openCookieSettings } from '../../lib/consent';
 import { Dialog } from '../Shell';
 import { Btn, Card, Field, PageHeader, RedditGlyph, SectionTitle, SourceGlyph, Tag, Toggle, XGlyph, cx, inputCls } from '../ui';
 
@@ -327,6 +328,14 @@ export const Settings: React.FC = () => {
             <p className="text-[14px] leading-relaxed text-steel/75">You’re using the free interactive preview. Paid plans aren’t available yet.</p>
             <Btn variant="secondary" className="mt-4" onClick={() => setPricingOpen(true)}>
               See proposed pricing
+            </Btn>
+          </Card>
+
+          <Card>
+            <SectionTitle>Privacy</SectionTitle>
+            <p className="text-[14px] leading-relaxed text-steel/75">SocialSamurai stores only what it needs in your browser, plus optional preferences. No ads or tracking.</p>
+            <Btn variant="secondary" className="mt-4" onClick={openCookieSettings}>
+              Cookie settings
             </Btn>
           </Card>
         </div>
