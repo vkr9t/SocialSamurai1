@@ -15,7 +15,7 @@ import { HttpError as UpstreamError } from './discover/http.ts';
 import { callback as connectCallback, check as checkConnection, connectBluesky, connections, disconnect, start as connectStart } from './connect/flow.ts';
 import { publications, publish, removePublication } from './connect/publish.ts';
 import { runDue, schedulerOn, viewScheduled } from './connect/schedule.ts';
-import { listScheduled, NoScheduleError } from './connect/store.ts';
+import { listScheduled, NoScheduleError, serviceKey } from './connect/store.ts';
 import { ApiError } from './connect/tokens.ts';
 import {
   accessRequired,
@@ -25,6 +25,7 @@ import {
   limits,
   rateLimit,
   refundDraftBudget,
+  safeEqual,
   sameOrigin,
   setAccessCookie,
   takeDraftBudget,
@@ -107,6 +108,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
   const L = limits(env);
 
   try {
+    // Hosts without a long-running server (Vercel): a cron calls this to post everyone's due posts
+    if (path === '/api/scheduled/cron') {
+      const secret = env.CRON_SECRET;
+      const key = serviceKey(env);
+      if (!secret || !key || !accountsOn(env)) throw new HttpError(503, 'Set CRON_SECRET and SUPABASE_SECRET_KEY to post scheduled posts from a cron.');
+      if (!safeEqual(String(req.headers.authorization ?? ''), `Bearer ${secret}`)) throw new HttpError(401, 'Not allowed');
+      const changed = await runDue(env, { service: key });
+      const posted = changed.filter((r) => r.status === 'posted').length;
+      send(res, 200, { posted, notPosted: changed.length - posted });
+      return true;
+    }
+
     // Connected accounts (OAuth) and publishing through them; see server/connect/
     const conn = /^\/api\/connect\/(x|reddit|bluesky)(?:\/(start|callback|disconnect|check))?$/.exec(path);
     const posting = path === '/api/publish' || path === '/api/publications' || path === '/api/publications/remove' || path === '/api/scheduled/run';

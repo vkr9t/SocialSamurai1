@@ -135,7 +135,7 @@ const MAX_AGE_S = 30 * 24 * 3600;
 
 const tokenFor = (code: string) => createHmac('sha256', code).update('socialsamurai-access-v1').digest('hex');
 
-const safeEqual = (a: string, b: string) => {
+export const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);

@@ -130,8 +130,11 @@ export async function runDue(env: Env, scope: { jwt: string } | { service: strin
   return changed;
 }
 
-/** Whether this server posts on its own (otherwise posts go out while someone has the app open). */
-export const schedulerOn = (env: Env) => accountsOn(env) && !!serviceKey(env) && !!keyRing(env);
+/**
+ * Whether posts go out on their own (otherwise they go out while someone has the app open). On Vercel there's
+ * no long-running server, so that takes a cron calling /api/scheduled/cron with CRON_SECRET.
+ */
+export const schedulerOn = (env: Env) => accountsOn(env) && !!serviceKey(env) && !!keyRing(env) && (env.VERCEL !== '1' || !!env.CRON_SECRET);
 
 /** Starts the server's own scheduler, if it's configured. Returns a stop function. */
 export function startScheduler(env: Env, every = TICK_MS): () => void {

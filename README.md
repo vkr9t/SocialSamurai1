@@ -166,6 +166,10 @@ Who posts them:
 - **Otherwise the app**: while SocialSamurai is open in a signed-in tab, it asks the server to post
   whatever is due. Without the secret key, a post due while no tab is open goes out the next time
   one is.
+- **On Vercel** there's no long-running server, so a cron does the server's part: set `CRON_SECRET`
+  and `SUPABASE_SECRET_KEY`, then have a scheduler call `GET /api/scheduled/cron` with
+  `Authorization: Bearer <CRON_SECRET>` every minute or few (Vercel Cron on Pro, or any external
+  cron). Until then posts go out while the app is open, as above.
 
 Exactly one runner posts each post, however many servers and tabs are open: a post is taken by
 moving it from `scheduled` to `posting` only if it's unchanged since it was read. A post is never
@@ -221,6 +225,15 @@ AI drafts need a signed-in user when accounts are on, capped by `DRAFT_USER_DAIL
 npm run build
 npm start
 ```
+
+### Deploying to Vercel
+
+Push to `main` and Vercel builds it. On Vercel, `npm run build` also runs `scripts/vercel-output.mjs`,
+which writes `.vercel/output`: the site as static files and the whole API (`server/vercel.ts` →
+`handleApi`) as one Node function at `/api`. Add the server settings from `.env.example` under
+Project Settings → Environment Variables (`TRUST_PROXY` is already on there), and add the site's URL
+to Supabase's redirect URLs and to each platform app's callback URLs
+(`https://<your-site>/api/connect/<x|reddit>/callback`).
 
 ### Tests
 
