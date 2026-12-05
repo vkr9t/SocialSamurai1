@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PLATFORM_NAME } from '../../lib/publishing';
 import { Btn, Card, Empty, PageHeader, SectionTitle, Tag, Toggle } from '../ui';
 
 /* Sample series — shown only when the user turns on sample data. */
@@ -59,13 +60,13 @@ const LineChart: React.FC = () => {
   );
 };
 
-const Bars: React.FC = () => {
-  const max = Math.max(...BY_PLATFORM.map((b) => b.value));
+const Bars: React.FC<{ data: { label: string; value: number }[]; label: string }> = ({ data, label }) => {
+  const max = Math.max(1, ...data.map((b) => b.value));
   return (
-    <ul className="space-y-4" aria-label="Conversations found by platform, sample data">
-      {BY_PLATFORM.map((b) => (
+    <ul className="space-y-4" aria-label={label}>
+      {data.map((b) => (
         <li key={b.label} className="grid grid-cols-[4.5rem_1fr_2.5rem] items-center gap-3 text-[13.5px]" title={`${b.label}: ${b.value}`}>
-          <span className="text-steel/75">{b.label}</span>
+          <span className="truncate text-steel/75">{b.label}</span>
           <span className="h-3 overflow-hidden rounded-[4px] bg-white/[0.06]">
             <span className="block h-full rounded-[4px] bg-samurai" style={{ width: `${(b.value / max) * 100}%` }} />
           </span>
@@ -77,13 +78,24 @@ const Bars: React.FC = () => {
 };
 
 export const Analytics: React.FC = () => {
-  const { drafts, scheduled, anyConnected, setCurrentView } = useApp();
+  const { drafts, anyConnected, setCurrentView, publications, user } = useApp();
   const [sample, setSample] = useState(false);
-  const session = [
-    { label: 'Replies approved', value: drafts.filter((d) => d.status === 'approved').length },
-    { label: 'Drafts waiting', value: drafts.filter((d) => d.status === 'awaiting').length },
-    { label: 'Posts scheduled', value: scheduled.filter((s) => s.status === 'scheduled').length },
+  const posted = publications.filter((p) => p.status === 'posted');
+  const handedOff = publications.filter((p) => p.status === 'handoff');
+  const sentFor = new Set([...posted, ...handedOff].map((p) => p.opportunityId));
+  const scope = user ? 'All time' : 'This session';
+  const tiles = [
+    { label: 'Replies posted', value: posted.length, note: scope },
+    { label: 'Posted by you on the platform', value: handedOff.length, note: scope },
+    { label: 'Approved, not sent yet', value: drafts.filter((d) => d.status === 'approved' && !sentFor.has(d.opportunityId)).length, note: 'Waiting in Drafts' },
+    { label: 'Drafts to review', value: drafts.filter((d) => d.status === 'awaiting').length, note: 'Waiting in Drafts' },
   ];
+  const sent = [...posted, ...handedOff];
+  const byPlatform = Object.entries(
+    sent.reduce<Record<string, number>>((acc, p) => ({ ...acc, [PLATFORM_NAME[p.platform]]: (acc[PLATFORM_NAME[p.platform]] ?? 0) + 1 }), {}),
+  )
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
 
   return (
     <div>
@@ -98,17 +110,25 @@ export const Analytics: React.FC = () => {
         }
       />
 
-      <ul className="mb-6 grid grid-cols-3 gap-3">
-        {session.map((s) => (
+      <ul className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tiles.map((s) => (
           <li key={s.label} className="rounded-2xl bg-charcoal p-5 ring-1 ring-white/[0.06]">
             <p className="text-[13px] text-steel/70">{s.label}</p>
             <p className="si-d mt-3 text-[30px] tabular-nums text-paper">{s.value}</p>
-            <p className="mt-1 text-[12px] text-steel/55">This session</p>
+            <p className="mt-1 text-[12px] text-steel/55">{s.note}</p>
           </li>
         ))}
       </ul>
 
-      {!sample ? (
+      {!sample && sent.length > 0 ? (
+        <Card>
+          <SectionTitle action={<Btn size="sm" variant="ghost" onClick={() => setCurrentView('drafts')}>See every reply</Btn>}>Replies sent, by platform</SectionTitle>
+          <Bars data={byPlatform} label="Replies sent, by platform" />
+          <p className="mt-5 text-[13px] leading-relaxed text-steel/65">
+            Engagement on each reply (likes, answers, clicks) isn’t tracked yet.
+          </p>
+        </Card>
+      ) : !sample ? (
         <Empty
           title={anyConnected ? 'Waiting for your first published reply' : 'No performance data yet'}
           body="Engagement, impressions and follower growth appear once you publish through a connected account. Turn on sample data to see what this page will look like."
@@ -134,7 +154,7 @@ export const Analytics: React.FC = () => {
             </Card>
             <Card>
               <SectionTitle action={<Tag tone="muted">Sample</Tag>}>Conversations found, by platform</SectionTitle>
-              <Bars />
+              <Bars data={BY_PLATFORM} label="Conversations found by platform, sample data" />
               <p className="mt-5 text-[13px] leading-relaxed text-steel/65">Last 8 weeks. Reddit surfaces more recommendation requests for this keyword set.</p>
             </Card>
           </div>

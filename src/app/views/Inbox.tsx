@@ -91,7 +91,7 @@ export const Inbox: React.FC = () => {
                   <Copy className="h-4 w-4" aria-hidden="true" /> Copy reply
                 </Btn>
               </div>
-              <p className="mt-3 text-[12.5px] text-steel/60">Sending replies directly arrives with live X and Reddit connections.</p>
+              <p className="mt-3 text-[12.5px] text-steel/60">The inbox is a preview on sample data. Replies to opportunities post from Reply Studio.</p>
             </Card>
           )}
         </div>

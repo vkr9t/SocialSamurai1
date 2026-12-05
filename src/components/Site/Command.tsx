@@ -233,7 +233,7 @@ export const Approval: React.FC = () => {
 /* Spec sheet — every capability with its honest status                */
 /* ================================================================== */
 
-const statusTone = { Preview: 'violet', Prototype: 'plain', 'In development': 'muted' } as const;
+const statusTone = { Live: 'violet', Preview: 'plain', Prototype: 'muted' } as const;
 
 export const SpecSheet: React.FC = () => (
   <section aria-labelledby="spec-h" className="relative border-t si-line py-28 sm:py-36">
@@ -424,7 +424,7 @@ export const Pricing: React.FC = () => {
         </div>
 
         <p className="mx-auto mt-8 max-w-[52ch] text-[15.5px] leading-relaxed text-steel/80">
-          The full SocialSamurai workspace for X and Reddit: discovery, scoring, Reply Studio, personalities, analytics and the Arena.
+          The full SocialSamurai workspace for Reddit, X and Bluesky: discovery, scoring, Reply Studio, personalities, analytics and the Arena.
         </p>
 
         <motion.button ref={cta.ref} style={cta.style} type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group mt-10">
@@ -534,7 +534,7 @@ export const Footer: React.FC = () => {
         <div className="max-w-sm">
           <Logo />
           <p className="mt-5 text-[14.5px] leading-relaxed text-steel/70">
-            The AI-powered social command center for finding — and joining — the conversations that matter on X and Reddit.
+            The AI-powered social command center for finding — and joining — the conversations that matter on Reddit, X and Bluesky.
           </p>
           <p className="si-jp mt-6 text-[15px] text-samurai" lang="ja">
             会話を支配する

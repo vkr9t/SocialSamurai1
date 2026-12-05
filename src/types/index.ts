@@ -3,7 +3,7 @@
 export type PlatformType = 'x' | 'reddit';
 
 /**
- * Where a discovered conversation came from. X and Reddit are the platforms you connect and publish
+ * Where a discovered conversation came from. X, Reddit and Bluesky are the platforms you connect and publish
  * through; the others are searched for conversations and you reply on the site yourself.
  */
 export type SourceType = PlatformType | 'hn' | 'stackexchange' | 'bluesky';

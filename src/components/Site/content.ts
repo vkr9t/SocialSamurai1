@@ -3,9 +3,9 @@
  *
  * Honesty rules (brand brief):
  *  - No invented statistics, customers, testimonials or partnerships.
- *  - Nothing is described as live unless it is. Today the product is an
- *    interactive preview on sample data; X and Reddit connections are in
- *    development. Update STATUS when that changes.
+ *  - Nothing is described as live unless it is. Discovery, scoring, AI drafts and
+ *    posting through connected accounts work; analytics, the inbox and scheduling
+ *    are previews on sample data. Update STATUS when that changes.
  */
 
 export const ART = {
@@ -28,7 +28,7 @@ export const ART = {
 
 export const STATUS = {
   short: 'Early access',
-  long: 'SocialSamurai is in early development. The interactive preview runs on sample data; live X and Reddit connections are being built now.',
+  long: 'SocialSamurai is in early access. Live discovery, AI drafts and posting through connected X, Reddit and Bluesky accounts work today; analytics, the inbox and scheduling are still previews on sample data.',
 };
 
 /** Proposed pricing — not final. */
@@ -53,7 +53,7 @@ export const MANIFESTO =
 export type Step = { key: string; kanji: string; reading: string; title: string; body: string };
 
 export const STEPS: Step[] = [
-  { key: 'discover', kanji: '発見', reading: 'Discovery', title: 'Discover', body: 'Your keywords, topics and business context, turned into a focused stream of conversations from X and Reddit.' },
+  { key: 'discover', kanji: '発見', reading: 'Discovery', title: 'Discover', body: 'Your keywords, topics and business context, turned into a focused stream of conversations from Reddit, X, Bluesky, Hacker News and Stack Exchange.' },
   { key: 'understand', kanji: '理解', reading: 'Understanding', title: 'Understand', body: 'Each conversation is scored on relevance, intent, audience fit, engagement and recency — with a plain-language reason it was picked.' },
   { key: 'respond', kanji: '応答', reading: 'Response', title: 'Respond', body: 'A draft that fits the thread and sounds like your brand. Change the tone, regenerate it, or write your own.' },
   { key: 'engage', kanji: '承認', reading: 'Approval', title: 'Engage', body: 'You edit, approve and publish through the supported integration. Nothing leaves without your say-so.' },
@@ -142,25 +142,25 @@ export const PERSONALITIES: Personality[] = [
   { key: 'ronin', name: 'Ronin', image: '/brand/ronins/ronin-192.webp', stance: 'Independent, adaptable', description: 'Relaxed and conversational, with an unconventional angle.', sample: 'Honestly? I stopped hunting for “my” threads. I hang out in three subreddits, answer what I know, and the right people find me.' },
 ];
 
-export type Capability = { name: string; does: string; status: 'Preview' | 'Prototype' | 'In development' };
+export type Capability = { name: string; does: string; status: 'Live' | 'Preview' | 'Prototype' };
 
 export const CAPABILITIES: Capability[] = [
-  { name: 'Opportunity discovery', does: 'Finds relevant conversations from your keywords, topics and business context.', status: 'Preview' },
-  { name: 'Opportunity scoring', does: 'Ranks each conversation and explains why it was picked.', status: 'Preview' },
-  { name: 'Reply Studio', does: 'Drafts context-aware replies; switch tone, regenerate or rewrite.', status: 'Preview' },
-  { name: 'Brand voice', does: 'Keeps drafts aligned with your product, audience and tone.', status: 'Preview' },
-  { name: 'Samurai personalities', does: 'Six engagement styles that shape how drafts are written.', status: 'Preview' },
+  { name: 'Opportunity discovery', does: 'Finds relevant conversations from your keywords, topics and business context.', status: 'Live' },
+  { name: 'Opportunity scoring', does: 'Ranks each conversation and explains why it was picked.', status: 'Live' },
+  { name: 'Reply Studio', does: 'Drafts context-aware replies; switch tone, regenerate or rewrite.', status: 'Live' },
+  { name: 'Brand voice', does: 'Keeps drafts aligned with your product, audience and tone.', status: 'Live' },
+  { name: 'Samurai personalities', does: 'Six engagement styles that shape how drafts are written.', status: 'Live' },
   { name: 'Post generation', does: 'Original tweets, threads and Reddit posts from your brand context.', status: 'Preview' },
   { name: 'Analytics', does: 'Replies published, engagement earned and what’s working.', status: 'Preview' },
   { name: 'Automations', does: 'Scheduled monitoring, alerts and draft preparation. Publishing still waits for you.', status: 'Preview' },
   { name: 'Arena', does: 'A 60-second daily challenge that earns credits.', status: 'Prototype' },
-  { name: 'X and Reddit connections', does: 'Sign in with your accounts to discover and publish for real.', status: 'In development' },
+  { name: 'Connected accounts', does: 'Connect X, Reddit and Bluesky and post approved replies, with five seconds to undo.', status: 'Live' },
 ];
 
 export type Faq = { q: string; a: string };
 
 export const FAQS: Faq[] = [
-  { q: 'What is SocialSamurai?', a: 'An AI-powered social command center. It finds conversations on X and Reddit that match your business, shows which ones are worth joining, and drafts replies in your voice for you to approve.' },
+  { q: 'What is SocialSamurai?', a: 'An AI-powered social command center. It finds conversations on Reddit, X and Bluesky that match your business, shows which ones are worth joining, and drafts replies in your voice for you to approve.' },
   { q: 'Which platforms does it support?', a: 'Discovery searches Reddit, X, Bluesky, Hacker News and Stack Exchange. Replies post through your connected X, Reddit and Bluesky accounts; for Hacker News and Stack Exchange, SocialSamurai copies your reply and opens the thread. We don’t list an integration until it works.' },
   { q: 'How does discovery work?', a: 'You add keywords and topics. SocialSamurai looks for matching conversations and scores them on relevance, intent, audience fit, engagement and recency. Live search goes through each site’s official API; the preview starts with sample conversations.' },
   { q: 'How does posting work?', a: 'Approve a reply and it posts through your connected account, with five seconds to undo. X only accepts replies from apps when the author mentioned you, so for other X posts SocialSamurai opens X with your reply already written — you press Reply. Account tokens are encrypted, renew themselves, and are revoked when you disconnect.' },

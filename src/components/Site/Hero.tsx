@@ -64,7 +64,7 @@ const HeroCopy: React.FC<{ animate: boolean }> = ({ animate }) => {
         )}
       </h1>
       <motion.p {...fade(1.0)} className="si-body mx-auto mt-6 max-w-[46ch] text-steel/85 lg:max-w-[60ch]">
-        SocialSamurai finds the X and Reddit threads where your customers are already talking, and helps you reply with something worth reading.
+        SocialSamurai finds the Reddit, X and Bluesky threads where your customers are already talking, and helps you reply with something worth reading.
       </motion.p>
       <motion.div {...fade(1.12)} className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
         <motion.button ref={primary.ref} style={primary.style} type="button" onClick={() => enterApp('signup')} className="si-btn si-btn-primary group w-full sm:w-auto">
@@ -84,7 +84,7 @@ const HeroCopy: React.FC<{ animate: boolean }> = ({ animate }) => {
         </motion.button>
       </motion.div>
       <motion.p {...fade(1.24)} className="mt-7 text-[13.5px] text-steel/60">
-        You approve every reply · Built for X and Reddit
+        You approve every reply · Built for Reddit, X and Bluesky
       </motion.p>
     </>
   );
