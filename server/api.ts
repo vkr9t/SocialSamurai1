@@ -12,7 +12,9 @@ import { sourceInfo, type Env } from './discover/sources.ts';
 import { DraftRefusedError, NotConfiguredError, draftReplies, parseDraftRequest } from './respond/draft.ts';
 import { accountsOn, bearerToken, userFrom } from './auth.ts';
 import { HttpError as UpstreamError } from './discover/http.ts';
-import { callback as connectCallback, connectBluesky, connections, disconnect, start as connectStart } from './connect/flow.ts';
+import { callback as connectCallback, check as checkConnection, connectBluesky, connections, disconnect, start as connectStart } from './connect/flow.ts';
+import { publications, publish, removePublication } from './connect/publish.ts';
+import { ApiError } from './connect/tokens.ts';
 import {
   accessRequired,
   checkCode,
@@ -103,9 +105,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
   const L = limits(env);
 
   try {
-    // Connected accounts (OAuth); see server/connect/flow.ts
-    const conn = /^\/api\/connect\/(x|reddit|bluesky)(?:\/(start|callback|disconnect))?$/.exec(path);
-    if (path === '/api/connections' || conn) {
+    // Connected accounts (OAuth) and publishing through them; see server/connect/
+    const conn = /^\/api\/connect\/(x|reddit|bluesky)(?:\/(start|callback|disconnect|check))?$/.exec(path);
+    const posting = path === '/api/publish' || path === '/api/publications' || path === '/api/publications/remove';
+    if (path === '/api/connections' || conn || posting) {
       if (!accountsOn(env)) throw new HttpError(503, 'Accounts aren’t set up on this server.');
       const platform = conn?.[1] as 'x' | 'reddit' | 'bluesky' | undefined;
       const action = conn?.[2];
@@ -122,11 +125,29 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
       }
       const jwt = bearerToken(req);
       const userId = await userFrom(req, env);
-      if (!userId) throw new HttpError(401, 'Sign in to connect accounts.', 'signin');
+      if (!userId) throw new HttpError(401, posting ? 'Sign in to post from SocialSamurai.' : 'Sign in to connect accounts.', 'signin');
       const user = { id: userId, jwt };
       if (path === '/api/connections') {
         if (req.method !== 'GET') throw new HttpError(405, 'Use GET');
         send(res, 200, await connections(env, jwt));
+        return true;
+      }
+      if (path === '/api/publications') {
+        if (req.method !== 'GET') throw new HttpError(405, 'Use GET');
+        send(res, 200, await publications(env, jwt));
+        return true;
+      }
+      if (path === '/api/publish') {
+        guardPost(req, env, L.publish, 'publish', { needsAccess: false, userId });
+        // A second, hourly ceiling: nobody floods a platform from here, even by accident
+        const wait = rateLimit(`publish-hour:u:${userId}`, L.publishHour);
+        if (wait) throw new HttpError(429, `That’s a lot of posting for one hour. Try again in ${wait} seconds.`, 'rate_limited');
+        send(res, 200, { publication: await publish(env, user, await readJson(req)) });
+        return true;
+      }
+      if (path === '/api/publications/remove') {
+        guardPost(req, env, L.publish, 'unpublish', { needsAccess: false, userId });
+        send(res, 200, { publication: await removePublication(env, user, await readJson(req)) });
         return true;
       }
       guardPost(req, env, L.draft, 'connect', { needsAccess: false, userId });
@@ -140,6 +161,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
       if (action === 'disconnect') {
         await disconnect(env, user, platform!);
         send(res, 200, { ok: true });
+        return true;
+      }
+      if (action === 'check') {
+        send(res, 200, { account: await checkConnection(env, user, platform!) });
         return true;
       }
       if (platform === 'bluesky' && !action) {
@@ -229,8 +254,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
         throw new HttpError(404, 'Not found');
     }
   } catch (e) {
+    // Publishing errors carry a code the app acts on (reconnect, x_reply_restricted, already_replied…)
+    if (e instanceof ApiError) {
+      const secs = e.retryAfter ? Math.ceil(e.retryAfter / 1000) : 0;
+      if (secs) res.setHeader('Retry-After', String(secs));
+      send(res, e.status, { error: e.message, code: e.code, ...(secs && { retryAfter: secs }), ...e.extra });
+      return true;
+    }
     // Errors from the connect flow and the collector carry their own status and message
-    const err = e instanceof HttpError ? e : e instanceof UpstreamError && e.status >= 400 && e.status < 600 ? new HttpError(e.status, e.message) : new HttpError(500, 'Server error');
+    const err =
+      e instanceof HttpError
+        ? e
+        : e instanceof UpstreamError
+          ? new HttpError(e.status >= 400 && e.status < 600 ? e.status : 502, e.message)
+          : new HttpError(500, 'Server error');
     if (!(e instanceof HttpError) && !(e instanceof UpstreamError)) console.error('[api]', e);
     if (err.status === 429) {
       const secs = /in (\d+) seconds/.exec(err.message)?.[1];

@@ -84,10 +84,19 @@ export interface SocialAccount {
   platform: ConnectPlatform;
   connected: boolean;
   handle?: string;
+  /** The account's display name and picture, when the platform shares them */
+  displayName?: string;
+  avatarUrl?: string;
   /** Preview only: no real sign-in happened */
   simulated?: boolean;
   /** When it was connected (ISO) */
   since?: string;
+  /** Last time SocialSamurai posted (or checked) through it (ISO) */
+  lastUsedAt?: string;
+  /** 'reconnect' once the platform stopped accepting the stored sign-in */
+  health?: 'ok' | 'reconnect';
+  /** Why it needs reconnecting */
+  problem?: string;
   /** This server can connect it (its app keys are set) */
   available?: boolean;
   /** How to make it available, when it isn't */
@@ -100,6 +109,58 @@ export interface ConnectionsResponse {
   ready: boolean;
   setup?: string;
   accounts: SocialAccount[];
+}
+
+/**
+ * A reply that left SocialSamurai.
+ * - posted: published through a connected account
+ * - handoff: opened on the platform with the reply ready (or copied), for you to post yourself
+ * - failed / removed: didn't go out, or was taken down again from SocialSamurai
+ */
+export interface Publication {
+  id: string;
+  platform: SourceType;
+  opportunityId?: string;
+  text: string;
+  status: 'pending' | 'posted' | 'handoff' | 'failed' | 'removed';
+  /** The reply itself on the platform */
+  url?: string;
+  /** The conversation it answers */
+  targetUrl?: string;
+  /** The account it went out as */
+  via?: string;
+  error?: string;
+  /** ISO time */
+  at: string;
+  /** Preview only: nothing was posted */
+  simulated?: boolean;
+}
+
+/** POST /api/publish */
+export interface PublishRequest {
+  platform: SourceType;
+  opportunityId?: string;
+  /** The conversation being answered: its id in the feed and its link */
+  target: { id?: string; url?: string };
+  text: string;
+  /** Same key, same post: retries and double clicks never post twice */
+  key: string;
+  /** 'handoff' only records that you're posting it yourself */
+  mode?: 'post' | 'handoff';
+  /** Post even though you've already replied to this conversation */
+  force?: boolean;
+}
+
+export interface PublishResponse {
+  publication: Publication;
+}
+
+/** GET /api/publications */
+export interface PublicationsResponse {
+  /** The history can be stored (the database has the publications table) */
+  ready: boolean;
+  setup?: string;
+  publications: Publication[];
 }
 
 export interface NotificationItem {
@@ -135,7 +196,7 @@ export interface SourceInfo {
   cost: 'free' | 'free-key' | 'paid';
   /** How to switch it on */
   setup: string;
-  /** Replies can (one day) be published through SocialSamurai; otherwise you post them yourself */
+  /** Replies can be posted through a connected account; otherwise you post them yourself */
   publishes: boolean;
 }
 

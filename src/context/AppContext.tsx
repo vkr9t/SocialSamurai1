@@ -12,6 +12,9 @@ import type {
   PlatformType,
   ConnectPlatform,
   ConnectionsResponse,
+  Publication,
+  PublicationsResponse,
+  PublishResponse,
   ReplyTone,
   ScheduledPost,
   SocialAccount,
@@ -31,12 +34,25 @@ import {
   INITIAL_SCHEDULED,
 } from '../data/mockData';
 import { PERSONALITIES } from '../components/Site/content';
-import { accessToken, accountsEnabled, hasAuthHint, loadSupabase } from '../lib/supabase';
+import { accessToken, accountsEnabled, freshAccessToken, hasAuthHint, loadSupabase } from '../lib/supabase';
 import * as db from '../lib/db';
+import { PLATFORM_NAME, publishKey, publishPlan, xIntentUrl, type PublishPlan } from '../lib/publishing';
 
 export type AppEntry = 'signup' | 'login' | 'demo' | 'arena';
 
-export type Toast = { id: number; text: string };
+export type Toast = { id: number; text: string; action?: { label: string; run: () => void } };
+
+/** A reply on its way out: counting down (undo still possible), posting, or failed. */
+export interface PostJob {
+  status: 'countdown' | 'posting' | 'error';
+  /** When the countdown ends (ms since 1970) */
+  until?: number;
+  error?: string;
+  /** What went wrong, for the right next step: reconnect, x_reply_restricted, already_replied, uncertain… */
+  code?: string;
+  /** The earlier reply, when you'd already replied to this conversation */
+  url?: string;
+}
 
 export interface DiscoverState {
   status: 'idle' | 'loading' | 'done' | 'error';
@@ -92,7 +108,22 @@ interface AppContextType {
   connectAccount: (p: ConnectPlatform) => void;
   connectBluesky: (handle: string, appPassword: string) => Promise<string | null>;
   disconnectAccount: (p: ConnectPlatform) => void;
+  /** Proves a connection still works (and refreshes its name and picture) */
+  checkAccount: (p: ConnectPlatform) => Promise<void>;
   anyConnected: boolean;
+
+  /** Replies that left SocialSamurai, newest first */
+  publications: Publication[];
+  /** Whether the server keeps the history (null in the preview) */
+  publicationsInfo: { ready: boolean; setup?: string } | null;
+  postJobs: Record<string, PostJob>;
+  /** Approve and send: posts through the connected account after a short undo window, or hands off */
+  publishReply: (opportunityId: string, tone: ReplyTone, text: string, opts?: { force?: boolean }) => void;
+  /** Hand a reply to the platform yourself (X compose with the reply ready, or copy + open the thread) */
+  handOffReply: (opportunityId: string, text: string) => void;
+  cancelPost: (opportunityId: string) => void;
+  clearPostError: (opportunityId: string) => void;
+  removePublication: (id: string) => Promise<void>;
 
   opportunities: Opportunity[];
   setOpportunityStatus: (id: string, status: Opportunity['status']) => void;
@@ -137,12 +168,17 @@ interface AppContextType {
   setPricingOpen: (v: boolean) => void;
 
   toasts: Toast[];
-  toast: (text: string) => void;
+  /** Shows a toast; returns its id */
+  toast: (text: string, opts?: { action?: Toast['action']; ms?: number }) => number;
+  dismissToast: (id: number) => void;
 }
 
 
 /** How often Keep watch searches again */
 const WATCH_MS = 30 * 60_000;
+/** How long you have to undo a post */
+export const POST_DELAY_MS = 5000;
+const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const nowLabel = () => new Date().toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -183,10 +219,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const userRef = useRef<AccountUser | null>(null);
   userRef.current = user;
 
-  const toast = (text: string) => {
+  const dismissToast = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
+  const toast = (text: string, opts: { action?: Toast['action']; ms?: number } = {}) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600);
+    setToasts((t) => [...t.slice(-3), { id, text, action: opts.action }]);
+    window.setTimeout(() => dismissToast(id), opts.ms ?? (opts.action ? 7000 : 3600));
+    return id;
   };
 
   /** Run a save for the signed-in user in the background; tell them if it fails. Demo mode: no-op. */
@@ -263,6 +301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (event === 'SIGNED_OUT') {
         setUser(null);
         setDraftsLeft(null);
+        stopPosting();
         resetToSample();
         return;
       }
@@ -291,8 +330,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   /** Our own API: send the signed-in user's token so the server knows who's asking. */
-  const api = async (path: string, body: unknown) => {
-    const token = await accessToken();
+  const api = async (path: string, body: unknown, freshFor?: number) => {
+    const token = freshFor ? await freshAccessToken(freshFor) : await accessToken();
     return fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -319,13 +358,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setConnectionsInfo({ ready: false, setup: (e as Error).message });
     }
   };
+  /* ------------------------------------------------------------ publishing */
+  const [publications, setPublications] = useState<Publication[]>([]);
+  const [publicationsInfo, setPublicationsInfo] = useState<{ ready: boolean; setup?: string } | null>(null);
+  const [postJobs, setPostJobs] = useState<Record<string, PostJob>>({});
+  const postTimers = useRef(new Map<string, number>());
+  /** The "Posting… Undo" toast of each countdown, so undoing from Reply Studio clears it too */
+  const postToasts = useRef(new Map<string, number>());
+  const loadPublications = async () => {
+    try {
+      const res = await apiGet('/api/publications');
+      const data = (await res.json().catch(() => ({}))) as Partial<PublicationsResponse> & { error?: string };
+      if (!res.ok || !data.publications) throw new Error(data.error ?? `Couldn’t load your posts (${res.status})`);
+      setPublications(data.publications);
+      setPublicationsInfo({ ready: !!data.ready, setup: data.setup });
+    } catch (e) {
+      setPublicationsInfo({ ready: false, setup: (e as Error).message });
+    }
+  };
+  /** Stop anything counting down (signing out, say): nothing goes out unattended */
+  const stopPosting = () => {
+    postTimers.current.forEach((t) => window.clearTimeout(t));
+    postTimers.current.clear();
+    setPostJobs({});
+  };
+
   useEffect(() => {
-    if (user) void loadConnections();
-    else {
+    if (user) {
+      void loadConnections();
+      void loadPublications();
+    } else {
       setAccounts(INITIAL_ACCOUNTS);
       setConnectionsInfo(null);
+      setPublications([]);
+      setPublicationsInfo(null);
     }
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A post counting down or in flight: leaving the page would lose it, so ask first
+  const sending = Object.values(postJobs).some((j) => j.status === 'countdown' || j.status === 'posting');
+  useEffect(() => {
+    if (!sending) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [sending]);
 
   // Back from a platform's sign-in: /?connect=x&result=ok (or error&reason=…)
   const connectReturn = useRef<{ platform: string; ok: boolean; reason?: string } | null>(null);
@@ -346,7 +426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     connectReturn.current = null;
     setView('connections');
     const name = r.platform === 'x' ? 'X' : r.platform === 'reddit' ? 'Reddit' : 'Bluesky';
-    toast(r.ok ? `${name} connected` : `Couldn’t connect ${name}: ${r.reason ?? 'unknown error'}`);
+    toast(r.ok ? `${name} connected` : `Couldn’t connect ${name}: ${r.reason ?? 'unknown error'}`, r.ok ? {} : { ms: 8000 });
   }, [user?.id, loadingAccount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Returns an error message, or null when unlocked. */
@@ -470,6 +550,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setStatus = (id: string, status: Opportunity['status']) => {
     setOpportunities((os) => os.map((o) => (o.id === id ? { ...o, status } : o)));
     persist((uid) => db.setOpportunityStatus(uid, id, status));
+  };
+
+  const recordPublication = (p: Publication) => setPublications((ps) => [p, ...ps.filter((x) => x.id !== p.id)]);
+  const clearJob = (id: string) => setPostJobs(({ [id]: _done, ...rest }) => rest);
+  const openTab = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
+
+  /**
+   * Hands a reply to the platform for you to post: X opens its compose page as a reply with your text in
+   * it; anywhere else the reply is copied and the thread opens. Runs inside the click, so the new tab
+   * isn't blocked.
+   */
+  const handOff = (o: Opportunity, text: string, plan: PublishPlan) => {
+    const name = PLATFORM_NAME[o.platform];
+    const intent = o.platform === 'x' ? xIntentUrl(o, text) : null;
+    if (intent) openTab(intent);
+    else {
+      void navigator.clipboard?.writeText(text).catch(() => undefined);
+      if (o.url) openTab(o.url);
+    }
+    const local: Publication = { id: `h_${Date.now()}`, platform: o.platform, opportunityId: o.id, text, status: 'handoff', targetUrl: o.url, at: new Date().toISOString(), simulated: !realConnections };
+    recordPublication(local);
+    if (realConnections) {
+      void api('/api/publish', { platform: o.platform, opportunityId: o.id, target: { id: o.id, url: o.url }, text, key: publishKey(o.id, text, 'handoff'), mode: 'handoff' })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as Partial<PublishResponse>;
+          if (res.ok && data.publication) setPublications((ps) => [data.publication!, ...ps.filter((x) => x.id !== local.id && x.id !== data.publication!.id)]);
+        })
+        .catch(() => undefined);
+    }
+    const why = plan.kind === 'x-handoff' && plan.reason === 'no-mention' ? ' (X only takes app replies when the author mentioned you)' : '';
+    toast(intent ? `X opened with your reply ready — press Reply there${why}` : o.url ? `Reply copied — paste it on ${name}` : 'Reply copied', { ms: 6000 });
+  };
+
+  /** Sends a reply through the connected account (or, in the preview, pretends to). */
+  const sendPost = async (o: Opportunity, text: string, account: SocialAccount, force: boolean) => {
+    const name = PLATFORM_NAME[o.platform];
+    setPostJobs((j) => ({ ...j, [o.id]: { status: 'posting' } }));
+    if (!realConnections || account.simulated) {
+      await wait(700);
+      recordPublication({ id: `sim_${Date.now()}`, platform: o.platform, opportunityId: o.id, text, status: 'posted', via: account.handle, targetUrl: o.url, at: new Date().toISOString(), simulated: true });
+      clearJob(o.id);
+      toast(`Posted to ${name} — simulated, nothing left the preview`);
+      return;
+    }
+    try {
+      const res = await api('/api/publish', { platform: o.platform, opportunityId: o.id, target: { id: o.id, url: o.url }, text, key: publishKey(o.id, text), force });
+      const data = (await res.json().catch(() => ({}))) as Partial<PublishResponse> & { error?: string; code?: string; url?: string };
+      if (res.ok && data.publication) {
+        const p = data.publication;
+        recordPublication(p);
+        clearJob(o.id);
+        toast(`Posted to ${name} as ${p.via ?? account.handle}`, p.url ? { action: { label: 'View', run: () => openTab(p.url!) }, ms: 8000 } : {});
+        notify('Reply posted', `${name}${p.via ? ` · ${p.via}` : ''}: “${text.slice(0, 100)}${text.length > 100 ? '…' : ''}”`);
+        void loadConnections();
+        return;
+      }
+      if (data.code === 'signin') setAuthScreen('signin');
+      if (data.code === 'reconnect') void loadConnections();
+      setPostJobs((j) => ({ ...j, [o.id]: { status: 'error', error: data.error ?? `Posting failed (${res.status})`, code: data.code, url: data.url } }));
+      // The failed attempt is in the history too, with its reason
+      void loadPublications();
+    } catch {
+      setPostJobs((j) => ({
+        ...j,
+        [o.id]: { status: 'error', error: `Couldn’t reach SocialSamurai. Check ${name} before trying again — the reply may or may not have gone out.`, code: 'uncertain' },
+      }));
+    }
+  };
+
+  const publishReply = (id: string, tone: ReplyTone, text: string, opts: { force?: boolean } = {}) => {
+    const o = opportunities.find((x) => x.id === id);
+    const busy = postJobs[id]?.status;
+    if (!o || !text.trim() || busy === 'countdown' || busy === 'posting') return;
+    // Sending is approving
+    upsertDraft(id, tone, text, 'approved');
+    if (o.status !== 'approved') setStatus(id, 'approved');
+    const plan = publishPlan(o, accounts);
+    if (plan.kind !== 'direct') return handOff(o, text, plan);
+    // A few seconds to change your mind before it's public
+    const until = Date.now() + POST_DELAY_MS;
+    setPostJobs((j) => ({ ...j, [id]: { status: 'countdown', until } }));
+    const timer = window.setTimeout(() => {
+      postTimers.current.delete(id);
+      void sendPost(o, text, plan.account, !!opts.force);
+    }, POST_DELAY_MS);
+    postTimers.current.set(id, timer);
+    postToasts.current.set(id, toast(`Posting to ${PLATFORM_NAME[o.platform]} as ${plan.account.handle}…`, { action: { label: 'Undo', run: () => cancelPost(id) }, ms: POST_DELAY_MS }));
+  };
+
+  const cancelPost = (id: string) => {
+    const t = postTimers.current.get(id);
+    if (!t) return;
+    window.clearTimeout(t);
+    postTimers.current.delete(id);
+    const shown = postToasts.current.get(id);
+    if (shown) dismissToast(shown);
+    postToasts.current.delete(id);
+    clearJob(id);
+    toast('Not posted — your reply is still approved');
   };
 
   /** Search the live sources for the current keywords and replace the feed. */
@@ -596,7 +775,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
       void (async () => {
-        const res = await api(`/api/connect/${p}/start`, {});
+        // The platform's callback uses this token up to ten minutes from now: make sure it lasts
+        const res = await api(`/api/connect/${p}/start`, {}, 15 * 60);
         const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
         // Off to the platform's own sign-in; it sends the browser back here
         if (res.ok && data.url) window.location.assign(data.url);
@@ -610,6 +790,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await loadConnections();
       toast(`Bluesky connected as ${data.handle}`);
       return null;
+    },
+    checkAccount: async (p) => {
+      const acc = accounts.find((a) => a.platform === p);
+      if (!realConnections || acc?.simulated) {
+        toast(`${platformName(p)} looks good (simulated)`);
+        return;
+      }
+      try {
+        const res = await api(`/api/connect/${p}/check`, {});
+        const data = (await res.json().catch(() => ({}))) as { account?: SocialAccount; error?: string };
+        if (!res.ok || !data.account) throw new Error(data.error ?? `Couldn’t check ${platformName(p)}`);
+        const a = data.account;
+        setAccounts((as) => as.map((x) => (x.platform === p ? a : x)));
+        toast(a.health === 'reconnect' ? `${platformName(p)} needs reconnecting` : `${platformName(p)} is connected and working`);
+      } catch (e) {
+        toast((e as Error).message);
+      }
     },
     disconnectAccount: (p) => {
       const acc = accounts.find((a) => a.platform === p);
@@ -625,6 +822,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           toast(`${platformName(p)} disconnected`);
         } else toast(`Couldn’t disconnect ${platformName(p)}`);
       })();
+    },
+
+    publications,
+    publicationsInfo,
+    postJobs,
+    publishReply,
+    handOffReply: (id, text) => {
+      const o = opportunities.find((x) => x.id === id);
+      if (!o) return;
+      clearJob(id);
+      const plan = publishPlan(o, accounts);
+      handOff(o, text, plan.kind === 'direct' ? { kind: 'handoff', account: plan.account, reason: 'no-api' } : plan);
+    },
+    cancelPost,
+    clearPostError: clearJob,
+    removePublication: async (pid) => {
+      const p = publications.find((x) => x.id === pid);
+      if (!p) return;
+      const name = PLATFORM_NAME[p.platform];
+      if (p.simulated || !realConnections) {
+        setPublications((ps) => ps.map((x) => (x.id === pid ? { ...x, status: 'removed' } : x)));
+        toast(`Removed from ${name} (simulated)`);
+        return;
+      }
+      try {
+        const res = await api('/api/publications/remove', { id: pid });
+        const data = (await res.json().catch(() => ({}))) as Partial<PublishResponse> & { error?: string };
+        if (!res.ok || !data.publication) throw new Error(data.error ?? `Couldn’t remove it from ${name}`);
+        recordPublication(data.publication);
+        toast(`Removed from ${name}`);
+      } catch (e) {
+        toast((e as Error).message);
+      }
     },
 
     opportunities,
@@ -655,11 +885,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     approveDraft: (id, tone, text) => {
       upsertDraft(id, tone, text, 'approved');
       setStatus(id, 'approved');
-      const msg = anyConnected
-        ? 'Approved. In the preview, publishing is simulated — nothing was posted.'
-        : 'Approved. Connect X or Reddit to publish once live connections launch.';
       toast('Reply approved');
-      notify('Reply approved', msg);
     },
     discardDraft: (id) => {
       setDrafts((ds) => ds.filter((d) => d.opportunityId !== id));
@@ -715,6 +941,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toasts,
     toast,
+    dismissToast,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

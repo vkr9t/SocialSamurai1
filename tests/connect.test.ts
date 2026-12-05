@@ -1,10 +1,10 @@
 /** Connecting accounts (server/connect): sealing, the OAuth round trip, Bluesky, disconnect. */
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { afterEach, beforeEach, test } from 'node:test';
 import { callback, connectBluesky, connections, disconnect, start } from '../server/connect/flow.ts';
-import { open, seal } from '../server/connect/crypto.ts';
+import { FLOW_LABEL, open, seal, secretLabel } from '../server/connect/crypto.ts';
 import { pkce } from '../server/connect/providers.ts';
 import { configureHttp, resetHttp } from '../server/discover/http.ts';
 
@@ -92,6 +92,26 @@ test('sealed values open with the right key, and not when tampered with or with 
   assert.equal(open('garbage', KEY), null);
 });
 
+test('sealing: a rotated-out key still opens what it sealed; v1 values from before labels still open', () => {
+  const oldKey = randomBytes(32);
+  const sealedOld = seal({ access: 'old' }, oldKey, 'label');
+  const ring = { current: KEY, all: [KEY, oldKey] };
+  assert.deepEqual(open(sealedOld, ring, 'label'), { access: 'old' });
+  assert.equal(open(sealedOld, KEY, 'label'), null, 'not without the old key');
+  // The v1 format: v1.<iv>.<tag>.<ciphertext>, no key id, no label
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', oldKey, iv);
+  const body = Buffer.concat([c.update(JSON.stringify({ access: 'legacy' }), 'utf8'), c.final()]);
+  const v1 = ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'), body.toString('base64url')].join('.');
+  assert.deepEqual(open(v1, ring, 'any-label'), { access: 'legacy' });
+});
+
+test('sealing: a shortened authentication tag is refused', () => {
+  const s = seal({ a: 1 }, KEY).split('.');
+  s[3] = Buffer.from(s[3], 'base64url').subarray(0, 4).toString('base64url');
+  assert.equal(open(s.join('.'), KEY), null);
+});
+
 test('PKCE: the challenge is the S256 hash of the verifier', () => {
   const { verifier, challenge } = pkce();
   assert.match(verifier, /^[A-Za-z0-9_-]{43}$/);
@@ -109,21 +129,21 @@ test('start: X sign-in URL with PKCE, state and the callback; the flow rides in 
   assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
   assert.match(u.searchParams.get('scope')!, /tweet\.write/);
   assert.match(u.searchParams.get('scope')!, /offline\.access/);
-  assert.match(cookie, /^ss_connect=v1\./);
+  assert.match(cookie, /^ss_connect=v2\./);
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /SameSite=Lax/);
   assert.match(cookie, /Path=\/api\/connect/);
-  const flow = open<{ state: string; userId: string; verifier: string }>(cookieValue(cookie), KEY)!;
+  const flow = open<{ state: string; userId: string; verifier: string }>(cookieValue(cookie), KEY, FLOW_LABEL)!;
   assert.equal(flow.state, u.searchParams.get('state'));
   assert.equal(flow.userId, user.id);
   assert.equal(createHash('sha256').update(flow.verifier).digest('base64url'), u.searchParams.get('code_challenge'));
 });
 
-test('start: Reddit asks for a permanent grant with identity, submit and read', () => {
+test('start: Reddit asks for a permanent grant with identity, submit, edit (to remove a reply) and read', () => {
   const u = new URL(start(fakeReq(), env, 'reddit', user).url);
   assert.equal(u.origin + u.pathname, 'https://www.reddit.com/api/v1/authorize');
   assert.equal(u.searchParams.get('duration'), 'permanent');
-  assert.equal(u.searchParams.get('scope'), 'identity submit read');
+  assert.equal(u.searchParams.get('scope'), 'identity submit edit read');
 });
 
 test('start: a platform without app keys, or a server without the encryption key, says how to fix it', () => {
@@ -135,7 +155,7 @@ test('start: a platform without app keys, or a server without the encryption key
 
 test('callback: the code becomes encrypted tokens saved for the user, and the browser returns to the app', async () => {
   routes.unshift((c) => (c.url === 'https://api.x.com/2/oauth2/token' ? json({ access_token: 'AT', refresh_token: 'RT', expires_in: 7200, scope: 'tweet.write' }) : undefined));
-  routes.unshift((c) => (c.url === 'https://api.x.com/2/users/me' ? json({ data: { id: '42', username: 'founder' } }) : undefined));
+  routes.unshift((c) => (c.url.startsWith('https://api.x.com/2/users/me') ? json({ data: { id: '42', username: 'founder', name: 'The Founder', profile_image_url: 'https://pbs.twimg.com/profile_images/1/me_normal.jpg' } }) : undefined));
   const { url, cookie } = start(fakeReq(), env, 'x', user);
   const state = new URL(url).searchParams.get('state')!;
   const to = await callback(fakeReq(`ss_connect=${cookieValue(cookie)}`), env, 'x', new URLSearchParams({ code: 'CODE', state }));
@@ -150,7 +170,10 @@ test('callback: the code becomes encrypted tokens saved for the user, and the br
   assert.equal(row.handle, '@founder');
   assert.equal(row.user_id, user.id);
   assert.ok(!row.secret.includes('AT'), 'tokens are not stored in the clear');
-  assert.deepEqual(open<{ access: string; refresh: string }>(row.secret, KEY)?.refresh, 'RT');
+  assert.deepEqual(open<{ access: string; refresh: string }>(row.secret, KEY, secretLabel(user.id, 'x'))?.refresh, 'RT');
+  assert.equal(open(row.secret, KEY), null, 'the sealed tokens only open for this user and platform');
+  assert.equal(open(row.secret, KEY, secretLabel('someone-else', 'x')), null);
+  assert.equal((row as { avatar_url?: string }).avatar_url, 'https://pbs.twimg.com/profile_images/1/me_200x200.jpg', 'the bigger picture is kept');
 });
 
 test('callback: a state that doesn’t match the cookie is refused (no one else’s sign-in can be slipped in)', async () => {
@@ -162,7 +185,7 @@ test('callback: a state that doesn’t match the cookie is refused (no one else�
 
 test('callback: no cookie, an expired flow, or the wrong platform are refused', async () => {
   assert.match(await callback(fakeReq(), env, 'x', new URLSearchParams({ code: 'C', state: 's' })), /result=error/);
-  const stale = seal({ platform: 'x', state: 's', verifier: 'v', userId: user.id, jwt: user.jwt, exp: Date.now() - 1 }, KEY);
+  const stale = seal({ platform: 'x', state: 's', verifier: 'v', userId: user.id, jwt: user.jwt, exp: Date.now() - 1 }, KEY, FLOW_LABEL);
   assert.match(decodeURIComponent(await callback(fakeReq(`ss_connect=${stale}`), env, 'x', new URLSearchParams({ code: 'C', state: 's' }))), /took too long/);
   const { url, cookie } = start(fakeReq(), env, 'x', user);
   const state = new URL(url).searchParams.get('state')!;
@@ -206,7 +229,7 @@ test('Bluesky: only app passwords are accepted, and they are checked by signing 
 });
 
 test('disconnect: the row is deleted and the token is revoked at the platform', async () => {
-  table.push({ platform: 'reddit', handle: 'u/me', external_id: 'me', secret: seal({ access: 'AT', refresh: 'RT' }, KEY), scopes: null, expires_at: null, created_at: 'now' });
+  table.push({ platform: 'reddit', handle: 'u/me', external_id: 'me', secret: seal({ access: 'AT', refresh: 'RT' }, KEY, secretLabel(user.id, 'reddit')), scopes: null, expires_at: null, created_at: 'now' });
   routes.unshift((c) => (c.url.endsWith('/revoke_token') ? json({}) : undefined));
   await disconnect(env, user, 'reddit');
   assert.equal(table.length, 0);

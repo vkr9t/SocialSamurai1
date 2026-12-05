@@ -1,29 +1,58 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Plus, ShieldCheck, X as XIcon } from 'lucide-react';
+import { AlertTriangle, Lock, Plus, RefreshCw, ShieldCheck, X as XIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { ConnectPlatform, PersonalityId, SourceInfo } from '../../types';
+import type { ConnectPlatform, PersonalityId, SocialAccount, SourceInfo } from '../../types';
 import { PERSONALITIES } from '../../components/Site/content';
 import { openCookieSettings } from '../../lib/consent';
 import { Dialog } from '../Shell';
 import { Btn, Card, Field, PageHeader, SectionTitle, SourceGlyph, Tag, Toggle, cx, inputCls } from '../ui';
+import { timeAgo } from '../../lib/time';
 
 /* ================================================================== */
 /* Connections                                                         */
 /* ================================================================== */
 
 const PLATFORM_INFO: Record<ConnectPlatform, { name: string; does: string[]; how: string }> = {
-  x: { name: 'X', does: ['Publish replies you approve', 'Post from your Create drafts', 'Read your account name'], how: 'Signs in on X — SocialSamurai never sees your password.' },
-  reddit: { name: 'Reddit', does: ['Publish comments you approve', 'Post to subreddits you choose', 'Read your account name'], how: 'Signs in on Reddit — SocialSamurai never sees your password.' },
-  bluesky: { name: 'Bluesky', does: ['Publish replies you approve', 'Uses an app password you can revoke any time', 'Read your account name'], how: 'Uses an app password from Bluesky’s settings, stored encrypted.' },
+  x: {
+    name: 'X',
+    does: ['Posts your approved replies when the author mentioned you', 'Otherwise opens X with your reply written — X’s rule for apps since Feb 2026', 'Reads your name and picture'],
+    how: 'Signs in on X — SocialSamurai never sees your password.',
+  },
+  reddit: {
+    name: 'Reddit',
+    does: ['Posts your approved comments to the thread', 'Can take a comment down again from SocialSamurai', 'Reads your name and picture'],
+    how: 'Signs in on Reddit — SocialSamurai never sees your password.',
+  },
+  bluesky: {
+    name: 'Bluesky',
+    does: ['Posts approved replies — threaded, with clickable links and tags', 'Uses an app password you can revoke any time', 'Reads your name and picture'],
+    how: 'Uses an app password from Bluesky’s settings, stored encrypted.',
+  },
 };
 
 const since = (iso?: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
+/** The account's picture, with the platform's mark on it; the mark alone when there's no picture. */
+const AccountAvatar: React.FC<{ a: SocialAccount }> = ({ a }) => {
+  const [broken, setBroken] = useState(false);
+  const glyph = <SourceGlyph source={a.platform} className={a.platform === 'reddit' ? 'h-6 w-6' : 'h-5 w-5'} />;
+  if (!a.connected || !a.avatarUrl || broken) return <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-paper">{glyph}</span>;
+  return (
+    <span className="relative h-11 w-11 shrink-0">
+      <img src={a.avatarUrl} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="h-11 w-11 rounded-full object-cover ring-1 ring-white/10" />
+      <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-charcoal text-paper ring-2 ring-charcoal">
+        <SourceGlyph source={a.platform} className="h-3 w-3" />
+      </span>
+    </span>
+  );
+};
+
 export const Connections: React.FC = () => {
-  const { accounts, connectAccount, disconnectAccount, realConnections, connectionsInfo, accountsEnabled, user, setAuthScreen } = useApp();
+  const { accounts, connectAccount, disconnectAccount, checkAccount, realConnections, connectionsInfo, accountsEnabled, user, setAuthScreen } = useApp();
   const [pending, setPending] = useState<ConnectPlatform | null>(null);
   const [bluesky, setBluesky] = useState(false);
   const [busy, setBusy] = useState<ConnectPlatform | null>(null);
+  const [checking, setChecking] = useState<ConnectPlatform | null>(null);
 
   const connect = (p: ConnectPlatform) => {
     if (!accountsEnabled) return setPending(p);
@@ -32,10 +61,15 @@ export const Connections: React.FC = () => {
     setBusy(p);
     connectAccount(p);
   };
+  const check = async (p: ConnectPlatform) => {
+    setChecking(p);
+    await checkAccount(p);
+    setChecking(null);
+  };
 
   return (
     <div>
-      <PageHeader title="Connections" lead="Link the accounts you publish through, and see where SocialSamurai looks for conversations." />
+      <PageHeader title="Connections" lead="Link the accounts you post through, see that they’re healthy, and see where SocialSamurai looks for conversations." />
       {accountsEnabled && !user && (
         <Card className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-[14px] text-steel/75">Sign in to connect your real accounts. Connections are saved to your SocialSamurai account.</p>
@@ -54,18 +88,39 @@ export const Connections: React.FC = () => {
         {accounts.map((a) => {
           const info = PLATFORM_INFO[a.platform];
           const unavailable = realConnections && a.available === false;
+          const broken = a.connected && a.health === 'reconnect';
           return (
-            <Card key={a.platform} className="flex flex-col">
+            <Card key={a.platform} className={cx('flex flex-col', broken && 'shadow-[inset_0_0_0_1px_rgb(255_184_107/0.45)]')}>
               <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.07] text-paper">
-                  <SourceGlyph source={a.platform} className={a.platform === 'reddit' ? 'h-6 w-6' : 'h-5 w-5'} />
-                </span>
+                <AccountAvatar a={a} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[16px] font-semibold text-paper">{info.name}</p>
-                  <p className="truncate text-[13px] text-steel/65">{a.connected ? `${a.handle}${a.since ? ` · since ${since(a.since)}` : ''}` : unavailable ? 'Not set up on this server' : 'Not connected'}</p>
+                  <p className="truncate text-[16px] font-semibold text-paper">{a.connected && a.displayName ? a.displayName : info.name}</p>
+                  <p className="truncate text-[13px] text-steel/65">{a.connected ? a.handle : unavailable ? 'Not set up on this server' : `Post to ${info.name} from SocialSamurai`}</p>
                 </div>
-                {a.connected ? <Tag tone="violet">{a.simulated ? 'Connected · simulated' : 'Connected'}</Tag> : <Tag tone="muted">{unavailable ? 'Unavailable' : 'Not connected'}</Tag>}
+                {broken ? (
+                  <Tag tone="warn">
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" /> Reconnect
+                  </Tag>
+                ) : a.connected ? (
+                  <Tag tone="violet">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#7dffb0]" /> {a.simulated ? 'Simulated' : 'Connected'}
+                  </Tag>
+                ) : (
+                  <Tag tone="muted">{unavailable ? 'Unavailable' : 'Not connected'}</Tag>
+                )}
               </div>
+              {a.connected && (a.since || a.lastUsedAt) && (
+                <p className="mt-3 text-[12.5px] text-steel/55">
+                  {a.since && `Connected ${since(a.since)}`}
+                  {a.since && a.lastUsedAt && ' · '}
+                  {a.lastUsedAt && `last used ${timeAgo(a.lastUsedAt)}`}
+                </p>
+              )}
+              {broken && (
+                <p className="mt-3 rounded-xl bg-[#ffb86b]/[0.08] p-3 text-[12.5px] leading-relaxed text-[#ffe2c2]">
+                  {a.problem ?? `${info.name} stopped accepting SocialSamurai’s sign-in.`}
+                </p>
+              )}
               <ul className="mt-5 flex-1 space-y-2 text-[13.5px] text-steel/75">
                 {info.does.map((d) => (
                   <li key={d} className="flex gap-2">
@@ -90,11 +145,23 @@ export const Connections: React.FC = () => {
               ) : (
                 <p className="mt-5 text-[12.5px] text-steel/55">{info.how}</p>
               )}
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-2">
                 {a.connected ? (
-                  <Btn variant="secondary" onClick={() => disconnectAccount(a.platform)}>
-                    Disconnect
-                  </Btn>
+                  <>
+                    {broken ? (
+                      <Btn variant="primary" disabled={busy === a.platform} onClick={() => connect(a.platform)}>
+                        {busy === a.platform ? 'Opening sign-in…' : `Reconnect ${info.name}`}
+                      </Btn>
+                    ) : (
+                      <Btn variant="secondary" disabled={checking === a.platform} onClick={() => void check(a.platform)}>
+                        <RefreshCw className={cx('h-3.5 w-3.5', checking === a.platform && 'animate-spin')} aria-hidden="true" />
+                        {checking === a.platform ? 'Checking…' : 'Check'}
+                      </Btn>
+                    )}
+                    <Btn variant="ghost" onClick={() => disconnectAccount(a.platform)}>
+                      Disconnect
+                    </Btn>
+                  </>
                 ) : (
                   <Btn variant="primary" disabled={unavailable || busy === a.platform} onClick={() => connect(a.platform)}>
                     {busy === a.platform ? 'Opening sign-in…' : `Connect ${info.name}`}
@@ -108,8 +175,8 @@ export const Connections: React.FC = () => {
       <Card className="mt-6 flex items-start gap-4">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-samurai" aria-hidden="true" />
         <p className="text-[14px] leading-relaxed text-steel/75">
-          X and Reddit use their own sign-in pages, so SocialSamurai never sees your password. Account tokens are encrypted on the server and only ever used for posts you approve.
-          Disconnecting deletes them and revokes the access.
+          X and Reddit use their own sign-in pages, so SocialSamurai never sees your password. Account tokens are encrypted on the server, renew themselves, and are only ever
+          used for replies you approve — with a few seconds to undo each one. Disconnecting deletes them and revokes the access.
         </p>
       </Card>
 

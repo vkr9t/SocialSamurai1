@@ -161,8 +161,9 @@ export type Faq = { q: string; a: string };
 
 export const FAQS: Faq[] = [
   { q: 'What is SocialSamurai?', a: 'An AI-powered social command center. It finds conversations on X and Reddit that match your business, shows which ones are worth joining, and drafts replies in your voice for you to approve.' },
-  { q: 'Which platforms does it support?', a: 'X and Reddit. We don’t list an integration until it works.' },
-  { q: 'How does discovery work?', a: 'You add keywords and topics. SocialSamurai looks for matching conversations and scores them on relevance, intent, audience fit, engagement and recency. Live discovery is in development; the preview uses sample conversations.' },
+  { q: 'Which platforms does it support?', a: 'Discovery searches Reddit, X, Bluesky, Hacker News and Stack Exchange. Replies post through your connected X, Reddit and Bluesky accounts; for Hacker News and Stack Exchange, SocialSamurai copies your reply and opens the thread. We don’t list an integration until it works.' },
+  { q: 'How does discovery work?', a: 'You add keywords and topics. SocialSamurai looks for matching conversations and scores them on relevance, intent, audience fit, engagement and recency. Live search goes through each site’s official API; the preview starts with sample conversations.' },
+  { q: 'How does posting work?', a: 'Approve a reply and it posts through your connected account, with five seconds to undo. X only accepts replies from apps when the author mentioned you, so for other X posts SocialSamurai opens X with your reply already written — you press Reply. Account tokens are encrypted, renew themselves, and are revoked when you disconnect.' },
   { q: 'Can the AI publish without my approval?', a: 'No. Every reply and post stays a draft until you approve it — including anything prepared by automations.' },
   { q: 'What are Samurai personalities?', a: 'Six writing styles — Strategist, Hunter, Creator, Warrior, Sensei and Ronin. Pick one for your brand and still adjust the tone of any single reply.' },
   { q: 'What is the Arena?', a: 'An optional 60-second challenge that earns credits. An early version is playable in the preview; final rules and rewards are still being designed.' },

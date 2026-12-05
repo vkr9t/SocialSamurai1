@@ -311,19 +311,35 @@ export const Topbar: React.FC = () => {
 };
 
 export const Toasts: React.FC = () => {
-  const { toasts } = useApp();
+  const { toasts, dismissToast } = useApp();
   return (
-    <div className="pointer-events-none fixed bottom-5 left-1/2 z-[70] flex -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-5 left-1/2 z-[70] flex w-[min(92vw,560px)] -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
+            layout
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
-            className="rounded-full bg-white px-4 py-2.5 text-[13.5px] font-medium text-black shadow-xl"
+            className={cx(
+              'flex max-w-full items-center gap-3 rounded-full bg-white py-2.5 text-[13.5px] font-medium text-black shadow-xl',
+              t.action ? 'pointer-events-auto pl-4 pr-2' : 'px-4'
+            )}
           >
-            {t.text}
+            <span className="min-w-0">{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  t.action!.run();
+                  dismissToast(t.id);
+                }}
+                className="shrink-0 rounded-full bg-black px-3 py-1 text-[12.5px] font-semibold text-white transition-colors hover:bg-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deep"
+              >
+                {t.action.label}
+              </button>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>

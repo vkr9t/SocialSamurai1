@@ -55,6 +55,9 @@ export const limits = (env: Env) => ({
   discover: { max: num(env.RATE_DISCOVER_PER_MIN, 6), windowMs: 60_000 },
   draft: { max: num(env.RATE_DRAFT_PER_MIN, 10), windowMs: 60_000 },
   unlock: { max: 5, windowMs: 10 * 60_000 },
+  /** Posting through connected accounts: per minute, and a ceiling per hour */
+  publish: { max: num(env.RATE_PUBLISH_PER_MIN, 6), windowMs: 60_000 },
+  publishHour: { max: num(env.RATE_PUBLISH_PER_HOUR, 60), windowMs: 60 * 60_000 },
 });
 
 /* -------------------------------------------------------- daily AI spend cap */

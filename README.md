@@ -108,22 +108,56 @@ and de-duplicating), `server/discover/score.ts` (rule-based scoring and the "why
 
 ### Connecting accounts
 
-Settings → Connections links the accounts approved replies will be published through.
+Settings → Connections links the accounts approved replies are posted through, and shows whether each
+one is still healthy (Check proves the sign-in works and refreshes the name and picture).
 
 | Platform | How it connects | Server setup |
 | --- | --- | --- |
 | X | OAuth 2.0 with PKCE on X's own sign-in page (scopes: read, post, stay signed in) | `X_CLIENT_ID` (+ `X_CLIENT_SECRET`), callback `<site>/api/connect/x/callback` |
-| Reddit | OAuth 2.0 on Reddit's sign-in page, permanent grant (identity, submit, read) | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` of a "web app", redirect `<site>/api/connect/reddit/callback` |
-| Bluesky | An app password, checked by signing in | none |
+| Reddit | OAuth 2.0 on Reddit's sign-in page, permanent grant (identity, submit, edit to remove a reply, read) | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` of a "web app", redirect `<site>/api/connect/reddit/callback` |
+| Bluesky | An app password, checked by signing in; its session is stored and refreshed | none |
 
 Every connection also needs `CONNECT_ENCRYPTION_KEY`: tokens are encrypted on the server
-(AES-256-GCM) before they're stored in the `connections` table (`supabase/migrations/…_connections.sql`),
-where row-level security keeps each user to their own rows. The sign-in round trip is protected by a
-random `state` and a PKCE verifier carried in a short-lived, encrypted, HttpOnly cookie, so a sign-in
-can't be completed for someone else. Disconnecting deletes the row and revokes the token at the
-platform. Without accounts configured, the preview simulates connections.
+(AES-256-GCM) before they're stored in the `connections` table, where row-level security keeps each
+user to their own rows. Each sealed secret names its key and is bound to its user and platform, so it
+won't open anywhere else. To rotate the key, set the new one and list the old ones in
+`CONNECT_ENCRYPTION_KEYS_OLD`: existing tokens keep working and are re-sealed with the new key as
+they're used. The sign-in round trip is protected by a random `state` and a PKCE verifier carried in a
+short-lived, encrypted, HttpOnly cookie, so a sign-in can't be completed for someone else.
+Disconnecting deletes the row and revokes the token at the platform. Without accounts configured,
+the preview simulates connections.
 
-Code: `server/connect/` (`flow.ts` for the steps, `providers.ts` per platform, `crypto.ts`, `store.ts`).
+Tokens look after themselves: they're renewed shortly before they expire (and once more if a platform
+refuses one early), one renewal at a time per account — X's refresh tokens only work once, so two
+parallel renewals would break the connection — and when two servers race, the database decides who
+wins. A platform that stops accepting the sign-in marks the account "Reconnect", with the reason.
+
+### Posting replies
+
+Approving a reply in Reply Studio sends it — with five seconds to undo:
+
+| Platform | How the reply goes out |
+| --- | --- |
+| Reddit | Posted as a comment on the thread through your account. |
+| Bluesky | Posted as a threaded reply (root + parent), with links, #tags and @mentions made clickable. |
+| X | Posted through your account when the post's author mentioned you (or it's your own post). Since February 2026 X only accepts API replies like that, so for every other post X opens with your reply already written, and you press Reply. |
+| Hacker News, Stack Exchange | No posting API: the reply is copied and the thread opens. |
+
+Every reply is checked against the platform's limit the way the platform counts (X: links count 23,
+emoji and CJK count 2), never posted twice (an idempotency key per reply survives double clicks,
+retries and server races), never retried automatically (a timeout says the reply *may* have gone out),
+and logged in `publications` — posted with its link, handed off, failed with the reason, or removed.
+Replying twice to the same conversation needs a deliberate "post anyway". Posted replies can be taken
+down again from Drafts → Sent. Limits: `RATE_PUBLISH_PER_MIN` (default 6) and `RATE_PUBLISH_PER_HOUR`
+(default 60) per user.
+
+The health columns and the `publications` table come from
+`supabase/migrations/20261204000000_publishing.sql`. Without it, posting still works (guarded in memory)
+but the history isn't kept.
+
+Code: `server/connect/` — `flow.ts` (connecting), `providers.ts` (each platform's sign-in),
+`tokens.ts` (renewal), `post.ts` (posting and removal per platform), `publish.ts` (checks, idempotency,
+the log), `crypto.ts`, `store.ts`; in the app, `src/lib/publishing.ts` decides how each reply goes out.
 
 ### Respond: AI reply drafts
 
@@ -172,8 +206,10 @@ npm test
 ```
 
 Covers the API's request checks (sign-in, access code, rate limits, AI caps, same-origin), the
-production file server (caching, compression, 404s, path safety) and the Arena's fight rules (hits,
-combos, guard, parry, dodge, stamina, rounds, replaying a seed). No network or keys needed.
+production file server (caching, compression, 404s, path safety), the Arena's fight rules (hits,
+combos, guard, parry, dodge, stamina, rounds, replaying a seed), connecting accounts, and posting —
+token renewal and races, each platform's replies and refusals, the never-twice guarantees, key
+rotation, and older databases without the latest migration. No network or keys needed.
 
 ---
 

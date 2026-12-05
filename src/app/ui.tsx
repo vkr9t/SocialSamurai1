@@ -32,7 +32,7 @@ export const Btn: React.FC<BtnProps> = ({ variant = 'secondary', size = 'md', cl
   />
 );
 
-export const Tag: React.FC<{ children: React.ReactNode; tone?: 'violet' | 'plain' | 'muted' | 'ok'; className?: string }> = ({
+export const Tag: React.FC<{ children: React.ReactNode; tone?: 'violet' | 'plain' | 'muted' | 'ok' | 'warn'; className?: string }> = ({
   children,
   tone = 'plain',
   className,
@@ -44,6 +44,7 @@ export const Tag: React.FC<{ children: React.ReactNode; tone?: 'violet' | 'plain
       tone === 'plain' && 'bg-white/[0.06] text-steel ring-white/12',
       tone === 'muted' && 'text-steel/70 ring-white/12',
       tone === 'ok' && 'bg-white text-black ring-white',
+      tone === 'warn' && 'bg-[#ffb86b]/10 text-[#ffcf99] ring-[#ffb86b]/40',
       className
     )}
   >

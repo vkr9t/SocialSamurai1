@@ -80,7 +80,7 @@ export const bluesky: SourceDef = {
   name: 'Bluesky',
   cost: 'free-key',
   setup: 'Free: in Bluesky, Settings → Privacy and security → App passwords. Set BLUESKY_HANDLE (e.g. you.bsky.social) and BLUESKY_APP_PASSWORD — never your main password.',
-  publishes: false,
+  publishes: true,
   configured: (env) => !!(env.BLUESKY_HANDLE && env.BLUESKY_APP_PASSWORD),
   async search(keywords, env) {
     try {

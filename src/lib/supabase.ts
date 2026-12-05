@@ -38,6 +38,21 @@ export function hasAuthHint(): boolean {
   return /access_token=|refresh_token=|type=(recovery|signup|invite|magiclink)|[?&]code=|error_description=/.test(window.location.hash + window.location.search);
 }
 
+/**
+ * A token that stays valid for at least `minSeconds` — refreshing the session first if it wouldn't.
+ * Used before a platform sign-in, whose callback still needs the token up to ten minutes later.
+ */
+export async function freshAccessToken(minSeconds: number): Promise<string | null> {
+  const sb = await loadSupabase();
+  if (!sb) return null;
+  const { data } = await sb.auth.getSession();
+  const s = data.session;
+  if (!s) return null;
+  if ((s.expires_at ?? 0) * 1000 - Date.now() > minSeconds * 1000) return s.access_token;
+  const { data: next } = await sb.auth.refreshSession();
+  return next.session?.access_token ?? s.access_token;
+}
+
 /** The signed-in user's access token, for calls to our own API (null for visitors who never signed in). */
 export async function accessToken(): Promise<string | null> {
   if (!loaded && !hasAuthHint()) return null;

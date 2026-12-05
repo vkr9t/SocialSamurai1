@@ -26,8 +26,18 @@ export const Signals: React.FC<{ o: Opportunity }> = ({ o }) => (
   </dl>
 );
 
-const statusTag = (s: Opportunity['status']) =>
-  s === 'approved' ? <Tag tone="ok">Approved</Tag> : s === 'drafted' ? <Tag tone="plain">Draft saved</Tag> : s === 'saved' ? <Tag tone="muted">Saved</Tag> : null;
+const statusTag = (s: Opportunity['status'], sent?: 'posted' | 'handoff') =>
+  sent === 'posted' ? (
+    <Tag tone="ok">Posted</Tag>
+  ) : sent === 'handoff' ? (
+    <Tag tone="violet">Handed off</Tag>
+  ) : s === 'approved' ? (
+    <Tag tone="ok">Approved</Tag>
+  ) : s === 'drafted' ? (
+    <Tag tone="plain">Draft saved</Tag>
+  ) : s === 'saved' ? (
+    <Tag tone="muted">Saved</Tag>
+  ) : null;
 
 type Filter = 'all' | SourceType;
 
@@ -65,7 +75,10 @@ const SourceBar: React.FC<{ state: DiscoverState; onSetup: () => void }> = ({ st
 };
 
 export const Opportunities: React.FC = () => {
-  const { opportunities, setOpportunityStatus, openStudio, refreshOpportunities, keywords, discoverState, runDiscover, setCurrentView } = useApp();
+  const { opportunities, setOpportunityStatus, openStudio, refreshOpportunities, keywords, discoverState, runDiscover, setCurrentView, publications } = useApp();
+  /** What went out for each conversation (the newest wins) */
+  const sent = new Map<string, 'posted' | 'handoff'>();
+  for (const p of [...publications].reverse()) if (p.opportunityId && (p.status === 'posted' || p.status === 'handoff')) sent.set(p.opportunityId, p.status);
   const searching = discoverState.status === 'loading';
   const [platform, setPlatform] = useState<Filter>('all');
   const [showHandled, setShowHandled] = useState(false);
@@ -178,7 +191,7 @@ export const Opportunities: React.FC = () => {
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-steel/65">
                         <PlatformBadge platform={o.platform} />
-                        {o.community ?? o.handle} · {o.age} ago {statusTag(o.status)}
+                        {o.community ?? o.handle} · {o.age} ago {statusTag(o.status, sent.get(o.id))}
                       </span>
                       <span className="mt-1.5 block text-[14px] leading-relaxed text-paper/90 line-clamp-2">{o.text}</span>
                     </span>

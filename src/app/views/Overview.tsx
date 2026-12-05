@@ -12,7 +12,7 @@ export const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export const Overview: React.FC = () => {
-  const { profile, opportunities, drafts, scheduled, credits, creditsMax, anyConnected, setCurrentView, openStudio, discoverState } = useApp();
+  const { profile, opportunities, drafts, scheduled, credits, creditsMax, anyConnected, setCurrentView, openStudio, discoverState, accountsEnabled } = useApp();
   const open = opportunities.filter((o) => o.status === 'new' || o.status === 'saved').sort((a, b) => b.score - a.score);
   const awaiting = drafts.filter((d) => d.status === 'awaiting');
   const approved = drafts.filter((d) => d.status === 'approved');
@@ -58,7 +58,9 @@ export const Overview: React.FC = () => {
             <div>
               <p className="text-[14.5px] font-medium text-paper">No accounts connected</p>
               <p className="mt-1 text-[13.5px] leading-relaxed text-steel/70">
-                Live X and Reddit connections are in development. You can simulate one to explore the full workflow.
+                {accountsEnabled
+                  ? 'Connect X, Reddit or Bluesky to post approved replies straight from SocialSamurai — with a few seconds to undo each one.'
+                  : 'In the preview, connections are simulated: connect one to try the whole flow, from approval to posting. Nothing is actually posted.'}
               </p>
             </div>
           </div>

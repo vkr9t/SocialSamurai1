@@ -112,11 +112,16 @@ export interface RequestOptions extends Omit<RequestInit, 'signal'> {
   cacheMs?: number;
   /** Retries on 429 / 5xx / network errors (default 2) */
   retries?: number;
+  /**
+   * Made with one user's own token (posting, their profile): their limits are theirs alone, so it skips
+   * the shared per-host queue and never blocks the host for everyone else.
+   */
+  user?: boolean;
 }
 
 /** Fetches a URL politely and returns the response body as text. Throws HttpError on failure. */
 export async function request(url: string, opts: RequestOptions = {}): Promise<string> {
-  const { cacheMs = 0, retries = 2, ...init } = opts;
+  const { cacheMs = 0, retries = 2, user = false, ...init } = opts;
   const method = (init.method ?? 'GET').toUpperCase();
   const key = method === 'GET' && cacheMs > 0 ? url : '';
   if (key) {
@@ -129,7 +134,7 @@ export async function request(url: string, opts: RequestOptions = {}): Promise<s
   if (!headers.has('accept')) headers.set('accept', 'application/json');
 
   for (let attempt = 0; ; attempt++) {
-    await turn(host);
+    if (!user) await turn(host);
     let res: Response;
     try {
       res = await fetch(url, { ...init, method, headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -141,7 +146,7 @@ export async function request(url: string, opts: RequestOptions = {}): Promise<s
       const msg = (e as Error).name === 'TimeoutError' ? 'timed out' : (e as Error).message;
       throw new HttpError(0, `Couldn’t reach ${host}: ${msg}`);
     }
-    noteRateLimit(host, res.headers);
+    if (!user) noteRateLimit(host, res.headers);
     if (res.ok) {
       const body = await res.text();
       if (key) {
@@ -154,13 +159,13 @@ export async function request(url: string, opts: RequestOptions = {}): Promise<s
     if ((res.status === 429 || res.status >= 500) && attempt < retries) {
       const ms = wait ?? settings.backoffMs * 2 ** attempt * (0.75 + Math.random() * 0.5);
       if (ms > settings.maxWaitMs) {
-        blockHost(host, ms);
+        if (!user) blockHost(host, ms);
         throw new HttpError(res.status, `${host} asked us to slow down — try again in ${Math.ceil(ms / 1000)} seconds.`, ms);
       }
       await sleep(ms);
       continue;
     }
-    if (res.status === 429 && wait) blockHost(host, wait);
+    if (res.status === 429 && wait && !user) blockHost(host, wait);
     const body = await res.text().catch(() => '');
     throw new HttpError(res.status, `${res.status} ${res.statusText}${body ? ` — ${body.replace(/\s+/g, ' ').slice(0, 180)}` : ''}`, wait);
   }
