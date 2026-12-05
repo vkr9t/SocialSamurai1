@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { handleApi } from './api.ts';
+import { startScheduler } from './connect/schedule.ts';
 import { securityHeaders } from './security.ts';
 import { serveStatic } from './static.ts';
 
@@ -32,3 +33,6 @@ createServer(async (req, res) => {
     res.end('Server error');
   }
 }).listen(PORT, () => console.log(`SocialSamurai on http://localhost:${PORT}`));
+
+// Scheduled posts go out on time even when nobody has the app open
+startScheduler(process.env);

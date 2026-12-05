@@ -167,7 +167,7 @@ const spiritName = (key: string) =>
 /* Approval — what the Samurai does vs. what you decide                */
 /* ================================================================== */
 
-const DOES = ['Finds the conversations', 'Scores and explains each one', 'Drafts a reply in your voice', 'Prepares posts and alerts on a schedule'];
+const DOES = ['Finds the conversations', 'Scores and explains each one', 'Drafts a reply in your voice', 'Publishes your posts on schedule'];
 const DECIDE = ['Which conversations to join', 'Every word of every reply', 'The tone, and when to regenerate', 'Whether anything is published at all'];
 
 /** The two sides slide in from either edge as you scroll, and meet at the mark. */

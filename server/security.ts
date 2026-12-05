@@ -57,6 +57,8 @@ export const limits = (env: Env) => ({
   unlock: { max: 5, windowMs: 10 * 60_000 },
   /** Posting through connected accounts: per minute, and a ceiling per hour */
   publish: { max: num(env.RATE_PUBLISH_PER_MIN, 6), windowMs: 60_000 },
+  /** The app checking in when a scheduled post is due (and on load) */
+  schedule: { max: 12, windowMs: 60_000 },
   publishHour: { max: num(env.RATE_PUBLISH_PER_HOUR, 60), windowMs: 60 * 60_000 },
 });
 

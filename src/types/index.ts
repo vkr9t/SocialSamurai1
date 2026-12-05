@@ -57,11 +57,31 @@ export interface Draft {
 
 export interface ScheduledPost {
   id: string;
-  platform: PlatformType;
+  platform: ConnectPlatform;
   content: string;
+  /** Reddit: the post's title, and the subreddit (empty: your own profile) */
+  title?: string;
+  community?: string;
   /** ISO date-time */
   when: string;
-  status: 'scheduled' | 'draft';
+  /** draft → scheduled → posting → posted, or failed (with the reason in `error`) */
+  status: 'draft' | 'scheduled' | 'posting' | 'posted' | 'failed';
+  url?: string;
+  /** The account it went out as */
+  via?: string;
+  error?: string;
+  postedAt?: string;
+  /** Preview only: nothing was really posted */
+  simulated?: boolean;
+}
+
+/** POST /api/scheduled/run: your scheduled posts after anything due went out */
+export interface ScheduledRunResponse {
+  posts: ScheduledPost[];
+  /** True when the server posts on its own; otherwise posts go out while the app is open */
+  autonomous: boolean;
+  /** Set when the database needs the scheduling migration */
+  setup?: string;
 }
 
 export interface InboxItem {

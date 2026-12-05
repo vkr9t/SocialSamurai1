@@ -151,6 +151,29 @@ Replying twice to the same conversation needs a deliberate "post anyway". Posted
 down again from Drafts → Sent. Limits: `RATE_PUBLISH_PER_MIN` (default 6) and `RATE_PUBLISH_PER_HOUR`
 (default 60) per user.
 
+### Scheduled posts
+
+Posts written in Create go out from the connected account at the time you pick (or now): X posts,
+Bluesky posts (links, #tags and @mentions clickable), and Reddit text posts with a title — in a
+subreddit, or on your own profile. The calendar shows each one as scheduled, posting, posted (with
+its link) or not posted (with the reason), and failed posts can be retried or moved.
+
+Who posts them:
+
+- **The server**, every 30 seconds, when `SUPABASE_SECRET_KEY` is set (Supabase dashboard → Project
+  Settings → API keys → secret key; server only, never in a `VITE_` variable). Posts go out even with
+  every browser closed.
+- **Otherwise the app**: while SocialSamurai is open in a signed-in tab, it asks the server to post
+  whatever is due. Without the secret key, a post due while no tab is open goes out the next time
+  one is.
+
+Exactly one runner posts each post, however many servers and tabs are open: a post is taken by
+moving it from `scheduled` to `posting` only if it's unchanged since it was read. A post is never
+resent once it may have gone out (a timeout, or a server stopped mid-post): it's marked "not posted"
+and says to check the platform first. Rate limits are waited out (up to 3 tries). A post more than
+12 hours late isn't sent at all. Code: `server/connect/schedule.ts`; migration
+`supabase/migrations/20261205000000_scheduled_posting.sql` (without it, scheduling stays a calendar note).
+
 The health columns and the `publications` table come from
 `supabase/migrations/20261204000000_publishing.sql`. Without it, posting still works (guarded in memory)
 but the history isn't kept.

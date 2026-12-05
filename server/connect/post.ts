@@ -259,6 +259,98 @@ export function postReply(env: Env, a: Access, text: string, target: ReplyTarget
   throw new ApiError(400, 'That account can’t post there.', 'bad_request');
 }
 
+/* ------------------------------------------------------------ new posts */
+
+/** A post of your own (not a reply): what the scheduler sends. */
+export interface NewPost {
+  text: string;
+  /** Reddit: the title, and the subreddit to post in (empty: your own profile, u/you) */
+  title?: string;
+  community?: string;
+}
+
+async function newX(a: Access, text: string): Promise<Posted> {
+  const r = await getJson<{ data?: { id?: string } }>('https://api.x.com/2/tweets', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+    retries: 0,
+    user: true,
+  }).catch((e) => {
+    throw xError(e);
+  });
+  if (!r.data?.id) throw new ApiError(502, 'X didn’t confirm the post. Check X before trying again.', 'uncertain');
+  return { id: r.data.id, url: `https://x.com/${a.handle.replace(/^@/, '')}/status/${r.data.id}` };
+}
+
+/** Reddit's refusals for a new post, on top of the ones comments share. */
+function redditSubmitRefusal(err: [string, string?, string?], sr: string): Error {
+  const [code, message] = err;
+  switch (code) {
+    case 'SUBREDDIT_NOEXIST':
+      return new ApiError(422, `r/${sr} doesn’t exist.`, 'platform_refused');
+    case 'SUBREDDIT_NOTALLOWED':
+    case 'SUBREDDIT_REQUIRED':
+      return new ApiError(403, `You’re not allowed to post in r/${sr}.`, 'platform_refused');
+    case 'NO_SELFS':
+      return new ApiError(422, `r/${sr} doesn’t allow text posts.`, 'platform_refused');
+    case 'NO_TEXT':
+      return new ApiError(400, 'Reddit needs a title for the post.', 'bad_request');
+    case 'ALREADY_SUB':
+      return new ApiError(409, 'That was already posted there.', 'duplicate');
+    default: {
+      const e = redditRefusal(err);
+      return e instanceof ApiError && e.code === 'platform_refused' ? new ApiError(422, `Reddit refused the post: ${message ?? code}`, 'platform_refused') : e;
+    }
+  }
+}
+
+async function newReddit(env: Env, a: Access, p: NewPost): Promise<Posted> {
+  const name = a.handle.replace(/^u\//, '');
+  const sr = p.community?.replace(/^\/?r\//i, '') || `u_${name}`;
+  if (!/^[A-Za-z0-9_]{2,24}$/.test(sr)) throw new ApiError(400, 'That subreddit name isn’t valid.', 'bad_request');
+  const title = (p.title ?? '').trim();
+  if (!title) throw new ApiError(400, 'Reddit posts need a title.', 'bad_request');
+  const r = await getJson<{ json?: { errors?: [string, string?, string?][]; data?: { id?: string; name?: string; url?: string } } }>('https://oauth.reddit.com/api/submit?raw_json=1', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': redditUserAgent(env) },
+    body: new URLSearchParams({ api_type: 'json', kind: 'self', sr, title: title.slice(0, 300), text: p.text, resubmit: 'true', sendreplies: 'true' }).toString(),
+    retries: 0,
+    user: true,
+  }).catch((e) => {
+    throw redditHttpError(e);
+  });
+  const errors = r.json?.errors ?? [];
+  if (errors.length) throw redditSubmitRefusal(errors[0], sr);
+  const d = r.json?.data;
+  if (!d?.id) throw new ApiError(502, 'Reddit didn’t confirm the post. Check Reddit before trying again.', 'uncertain');
+  return { id: d.name ?? `t3_${d.id}`, url: d.url && /^https:\/\/(www\.)?reddit\.com\//.test(d.url) ? d.url : `https://www.reddit.com/comments/${d.id}/` };
+}
+
+async function newBluesky(a: Extract<Access, { platform: 'bluesky' }>, text: string): Promise<Posted> {
+  const rich = await facets(text);
+  const record = { $type: 'app.bsky.feed.post', text, createdAt: new Date().toISOString(), ...(rich.length && { facets: rich }) };
+  const r = await getJson<{ uri?: string }>(`${a.service}/xrpc/com.atproto.repo.createRecord`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${a.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: a.did, collection: 'app.bsky.feed.post', record }),
+    retries: 0,
+    user: true,
+  }).catch((e) => {
+    throw blueskyError(e);
+  });
+  if (!r.uri) throw new ApiError(502, 'Bluesky didn’t confirm the post. Check Bluesky before trying again.', 'uncertain');
+  return { id: r.uri, url: `https://bsky.app/profile/${a.handle.replace(/^@/, '')}/post/${r.uri.split('/').pop()}` };
+}
+
+/** Publishes a post of your own on the account's platform. Never retried (see the top of this file). */
+export function postNew(env: Env, a: Access, p: NewPost): Promise<Posted> {
+  if (a.platform === 'x') return newX(a, p.text);
+  if (a.platform === 'reddit') return newReddit(env, a, p);
+  if (a.platform === 'bluesky') return newBluesky(a, p.text);
+  throw new ApiError(400, 'That account can’t post.', 'bad_request');
+}
+
 /** Takes a posted reply down. Already gone counts as done. */
 export async function removeReply(env: Env, a: Access, id: string): Promise<void> {
   const gone = (e: unknown) => {

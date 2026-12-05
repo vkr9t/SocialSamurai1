@@ -14,6 +14,8 @@ import { accountsOn, bearerToken, userFrom } from './auth.ts';
 import { HttpError as UpstreamError } from './discover/http.ts';
 import { callback as connectCallback, check as checkConnection, connectBluesky, connections, disconnect, start as connectStart } from './connect/flow.ts';
 import { publications, publish, removePublication } from './connect/publish.ts';
+import { runDue, schedulerOn, viewScheduled } from './connect/schedule.ts';
+import { listScheduled, NoScheduleError } from './connect/store.ts';
 import { ApiError } from './connect/tokens.ts';
 import {
   accessRequired,
@@ -107,7 +109,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
   try {
     // Connected accounts (OAuth) and publishing through them; see server/connect/
     const conn = /^\/api\/connect\/(x|reddit|bluesky)(?:\/(start|callback|disconnect|check))?$/.exec(path);
-    const posting = path === '/api/publish' || path === '/api/publications' || path === '/api/publications/remove';
+    const posting = path === '/api/publish' || path === '/api/publications' || path === '/api/publications/remove' || path === '/api/scheduled/run';
     if (path === '/api/connections' || conn || posting) {
       if (!accountsOn(env)) throw new HttpError(503, 'Accounts aren’t set up on this server.');
       const platform = conn?.[1] as 'x' | 'reddit' | 'bluesky' | undefined;
@@ -143,6 +145,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, env: 
         const wait = rateLimit(`publish-hour:u:${userId}`, L.publishHour);
         if (wait) throw new HttpError(429, `That’s a lot of posting for one hour. Try again in ${wait} seconds.`, 'rate_limited');
         send(res, 200, { publication: await publish(env, user, await readJson(req)) });
+        return true;
+      }
+      // Posts anything of yours that's due, then returns all your scheduled posts
+      if (path === '/api/scheduled/run') {
+        guardPost(req, env, L.schedule, 'schedule', { needsAccess: false, userId });
+        const autonomous = schedulerOn(env);
+        try {
+          await runDue(env, { jwt });
+          send(res, 200, { posts: (await listScheduled(env, jwt)).map(viewScheduled), autonomous });
+        } catch (e) {
+          if (!(e instanceof NoScheduleError)) throw e;
+          send(res, 200, { posts: [], autonomous: false, setup: e.message });
+        }
         return true;
       }
       if (path === '/api/publications/remove') {

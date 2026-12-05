@@ -17,6 +17,7 @@ import type {
   PublishResponse,
   ReplyTone,
   ScheduledPost,
+  ScheduledRunResponse,
   SocialAccount,
   SourceStatus,
   ViewTab,
@@ -148,7 +149,13 @@ interface AppContextType {
   discardDraft: (opportunityId: string) => void;
 
   scheduled: ScheduledPost[];
+  /** Whether scheduled posts really go out, and how (null in the preview) */
+  scheduleInfo: { autonomous: boolean; setup?: string } | null;
   schedulePost: (p: Omit<ScheduledPost, 'id'>) => void;
+  /** Send a scheduled, failed or draft post right away */
+  postNow: (id: string) => void;
+  /** Move a post that hasn't gone out to a new time */
+  reschedulePost: (id: string, when: string) => void;
   removePost: (id: string) => void;
 
   inbox: InboxItem[];
@@ -406,6 +413,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [sending]);
+
+  /* --------------------------------------------------------- scheduled posts */
+  const [scheduleInfo, setScheduleInfo] = useState<{ autonomous: boolean; setup?: string } | null>(null);
+  const scheduledRef = useRef(scheduled);
+  scheduledRef.current = scheduled;
+  const runningSchedule = useRef(false);
+
+  /** Tells you about posts that went out (or didn't) since the last look. */
+  const announce = (before: ScheduledPost[], after: ScheduledPost[]) => {
+    const was = new Map(before.map((p) => [p.id, p.status]));
+    for (const p of after) {
+      const prev = was.get(p.id);
+      if (!prev || prev === p.status) continue;
+      const name = platformName(p.platform);
+      if (p.status === 'posted') toast(`Scheduled post published on ${name}${p.simulated ? ' (simulated)' : ''}`, p.url ? { action: { label: 'View', run: () => void window.open(p.url, '_blank', 'noopener') } } : {});
+      else if (p.status === 'failed') toast(`A scheduled ${name} post didn’t go out: ${p.error ?? 'unknown error'}`, { ms: 9000, action: { label: 'Calendar', run: () => setView('calendar') } });
+    }
+  };
+
+  /** Posts anything due (the server does the posting) and syncs the calendar with how it went. */
+  const runScheduled = async () => {
+    if (runningSchedule.current) return;
+    runningSchedule.current = true;
+    try {
+      const res = await api('/api/scheduled/run', {});
+      const data = (await res.json().catch(() => ({}))) as Partial<ScheduledRunResponse> & { error?: string };
+      if (!res.ok || !data.posts) throw new Error(data.error ?? `Couldn’t check scheduled posts (${res.status})`);
+      setScheduleInfo({ autonomous: !!data.autonomous, setup: data.setup });
+      if (data.setup) return; // the database can't track posting yet: keep what's on screen
+      const before = scheduledRef.current;
+      // Posts saved a moment ago may not have their database id yet: keep them
+      const pending = before.filter((p) => p.id.startsWith('local-'));
+      setScheduled([...data.posts, ...pending].sort((a, b) => a.when.localeCompare(b.when)));
+      announce(before, data.posts);
+    } catch (e) {
+      console.warn('[schedule]', e);
+    } finally {
+      runningSchedule.current = false;
+    }
+  };
+
+  // Check in when the next post is due (and every few minutes, to pick up what the server posted)
+  const nextDue = scheduled.filter((p) => p.status === 'scheduled').reduce((m, p) => Math.min(m, Date.parse(p.when)), Infinity);
+  const busy = scheduled.some((p) => p.status === 'posting');
+  useEffect(() => {
+    if (!user) {
+      // Preview: "post" due posts locally, clearly marked as simulated
+      if (!Number.isFinite(nextDue)) return;
+      const t = window.setTimeout(() => {
+        const before = scheduledRef.current;
+        const now = Date.now();
+        const after = before.map((p) => (p.status === 'scheduled' && Date.parse(p.when) <= now ? { ...p, status: 'posted' as const, simulated: true, postedAt: new Date(now).toISOString() } : p));
+        setScheduled(after);
+        announce(before, after);
+      }, Math.min(Math.max(nextDue - Date.now(), 0) + 500, 2 ** 31 - 1));
+      return () => window.clearTimeout(t);
+    }
+    if (!realConnections) return;
+    const wait = busy ? 10_000 : Math.min(Math.max(nextDue - Date.now(), 0) + 1000, 5 * 60_000);
+    const t = window.setTimeout(() => void runScheduled(), wait);
+    return () => window.clearTimeout(t);
+  }, [user?.id, realConnections, nextDue, busy, scheduled.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // On sign-in: catch up on anything that came due (or went out) while the app was closed
+  useEffect(() => {
+    if (user && realConnections) void runScheduled();
+    else setScheduleInfo(null);
+  }, [user?.id, realConnections]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Puts a post back in the queue at `when` (now, for "post now"). */
+  const requeue = (id: string, when: string) => {
+    const p = scheduledRef.current.find((x) => x.id === id);
+    if (!p || p.status === 'posting' || p.status === 'posted') return;
+    setScheduled((s) => s.map((x) => (x.id === id ? { ...x, status: 'scheduled' as const, when, error: undefined } : x)).sort((a, b) => a.when.localeCompare(b.when)));
+    const u = userRef.current;
+    if (!u) return;
+    db.rescheduleScheduled(u.id, id, when)
+      .then(() => {
+        if (Date.parse(when) <= Date.now() + 1000) void runScheduled();
+      })
+      .catch((e: Error) => {
+        console.warn('[schedule]', e);
+        toast('Couldn’t save that change. Check your connection and try again.');
+      });
+  };
 
   // Back from a platform's sign-in: /?connect=x&result=ok (or error&reason=…)
   const connectReturn = useRef<{ platform: string; ok: boolean; reason?: string } | null>(null);
@@ -895,16 +987,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
 
     scheduled,
+    scheduleInfo,
     schedulePost: (p) => {
-      const local = `s${Date.now()}`;
+      const local = `local-${Date.now()}`;
       setScheduled((s) => [...s, { ...p, id: local }].sort((a, b) => a.when.localeCompare(b.when)));
       persist(async (uid) => {
         const id = await db.addScheduled(uid, p);
         setScheduled((s) => s.map((x) => (x.id === local ? { ...x, id } : x)));
+        if (p.status === 'scheduled' && Date.parse(p.when) <= Date.now() + 1000) void runScheduled();
       });
-      toast(p.status === 'draft' ? 'Saved to drafts' : 'Post scheduled');
+      const name = platformName(p.platform);
+      toast(p.status === 'draft' ? 'Saved to drafts' : `Scheduled for ${name}, ${new Date(p.when).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${user ? '' : ' (simulated)'}`);
+    },
+    postNow: (id) => requeue(id, new Date().toISOString()),
+    reschedulePost: (id, when) => {
+      requeue(id, when);
+      toast(`Moved to ${new Date(when).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
     },
     removePost: (id) => {
+      if (scheduled.find((x) => x.id === id)?.status === 'posting') {
+        toast('That post is being published right now');
+        return;
+      }
       setScheduled((s) => s.filter((x) => x.id !== id));
       persist((uid) => db.removeScheduled(uid, id));
       toast('Post removed');

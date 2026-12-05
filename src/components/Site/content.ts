@@ -4,8 +4,8 @@
  * Honesty rules (brand brief):
  *  - No invented statistics, customers, testimonials or partnerships.
  *  - Nothing is described as live unless it is. Discovery, scoring, AI drafts and
- *    posting through connected accounts work; analytics, the inbox and scheduling
- *    are previews on sample data. Update STATUS when that changes.
+ *    posting (replies and scheduled posts) through connected accounts work; analytics
+ *    and the inbox are previews on sample data. Update STATUS when that changes.
  */
 
 export const ART = {
@@ -28,7 +28,7 @@ export const ART = {
 
 export const STATUS = {
   short: 'Early access',
-  long: 'SocialSamurai is in early access. Live discovery, AI drafts and posting through connected X, Reddit and Bluesky accounts work today; analytics, the inbox and scheduling are still previews on sample data.',
+  long: 'SocialSamurai is in early access. Live discovery, AI drafts, posting replies and scheduled posts through connected X, Reddit and Bluesky accounts work today; analytics and the inbox are still previews on sample data.',
 };
 
 /** Proposed pricing — not final. */
@@ -152,6 +152,7 @@ export const CAPABILITIES: Capability[] = [
   { name: 'Samurai personalities', does: 'Six engagement styles that shape how drafts are written.', status: 'Live' },
   { name: 'Post generation', does: 'Original tweets, threads and Reddit posts from your brand context.', status: 'Preview' },
   { name: 'Analytics', does: 'Replies published, engagement earned and what’s working.', status: 'Preview' },
+  { name: 'Scheduled posts', does: 'Pick a time and your post goes out from your connected X, Reddit or Bluesky account.', status: 'Live' },
   { name: 'Automations', does: 'Scheduled monitoring, alerts and draft preparation. Publishing still waits for you.', status: 'Preview' },
   { name: 'Arena', does: 'A 60-second daily challenge that earns credits.', status: 'Prototype' },
   { name: 'Connected accounts', does: 'Connect X, Reddit and Bluesky and post approved replies, with five seconds to undo.', status: 'Live' },

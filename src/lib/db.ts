@@ -75,13 +75,7 @@ export async function loadUserData(userId: string): Promise<UserData> {
       status: d.status as Draft['status'],
       updatedAt: new Date(d.updated_at).toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' }),
     })),
-    scheduled: must(scheduled).map((x) => ({
-      id: x.id,
-      platform: x.platform,
-      content: x.content,
-      when: x.scheduled_for,
-      status: x.status,
-    })),
+    scheduled: must(scheduled).map(scheduledFromRow),
     notifications: must(notifications).map((n) => ({
       id: n.id,
       title: n.title,
@@ -135,15 +129,47 @@ export async function deleteDraft(userId: string, opportunityId: string) {
   ok(await (await db()).from('drafts').delete().eq('user_id', userId).eq('opportunity_id', opportunityId));
 }
 
+/** A scheduled_posts row as the app sees it (older databases have only the first five columns). */
+export function scheduledFromRow(x: Record<string, unknown>): ScheduledPost {
+  const opt = (k: string) => (typeof x[k] === 'string' && x[k] ? (x[k] as string) : undefined);
+  return {
+    id: String(x.id),
+    platform: x.platform as ScheduledPost['platform'],
+    content: String(x.content ?? ''),
+    title: opt('title'),
+    community: opt('community'),
+    when: String(x.scheduled_for),
+    status: x.status as ScheduledPost['status'],
+    url: opt('url'),
+    via: opt('via'),
+    error: opt('error'),
+    postedAt: opt('posted_at'),
+  };
+}
+
 export async function addScheduled(userId: string, p: Omit<ScheduledPost, 'id'>): Promise<string> {
-  const row = must(
-    await (await db()).from('scheduled_posts').insert({ user_id: userId, platform: p.platform, content: p.content, scheduled_for: p.when, status: p.status }).select('id').single(),
+  const row: Record<string, unknown> = { user_id: userId, platform: p.platform, content: p.content, scheduled_for: p.when, status: p.status };
+  // Only sent when used, so X posts still save on a database without the scheduling migration
+  if (p.title) row.title = p.title;
+  if (p.community) row.community = p.community;
+  return must(await (await db()).from('scheduled_posts').insert(row).select('id').single()).id as string;
+}
+
+/** Moves a post back into the queue (post now, retry, new time). Not while it's being posted. */
+export async function rescheduleScheduled(userId: string, id: string, when: string) {
+  ok(
+    await (await db())
+      .from('scheduled_posts')
+      .update({ status: 'scheduled', scheduled_for: when, error: null })
+      .eq('user_id', userId)
+      .eq('id', id)
+      .in('status', ['scheduled', 'failed', 'draft']),
   );
-  return row.id as string;
 }
 
 export async function removeScheduled(userId: string, id: string) {
-  ok(await (await db()).from('scheduled_posts').delete().eq('user_id', userId).eq('id', id));
+  // A post being sent right now stays until it's done
+  ok(await (await db()).from('scheduled_posts').delete().eq('user_id', userId).eq('id', id).neq('status', 'posting'));
 }
 
 export async function addNotification(userId: string, title: string, message: string): Promise<string> {

@@ -12,10 +12,16 @@ import { HttpError } from '../discover/http.ts';
 import type { Env } from '../discover/types.ts';
 import { keyRing, needsReseal, open, seal, secretLabel, type KeyRing } from './crypto.ts';
 import { blueskySession, OAUTH, ReconnectError, type BlueskySecret, type Tokens } from './providers.ts';
-import { getConnection, updateConnection, type ConnectionRow } from './store.ts';
+import { getConnection, updateConnection, type Auth, type ConnectionRow } from './store.ts';
 
+/** Whose account: the user, and how the database is reached for them (their token, or the scheduler's key). */
 export interface UserRef {
   id: string;
+  jwt: Auth;
+}
+
+/** A user signed in right now (their own access token). */
+export interface SignedIn extends UserRef {
   jwt: string;
 }
 

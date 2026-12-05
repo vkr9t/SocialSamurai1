@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { handleApi } from './server/api.ts';
+import { startScheduler } from './server/connect/schedule.ts';
 
 /** Serves /api from the dev server, so `npm run dev` is the whole app. */
 const api = (env: Record<string, string>): Plugin => ({
@@ -10,6 +11,9 @@ const api = (env: Record<string, string>): Plugin => ({
     server.middlewares.use((req, res, next) => {
       handleApi(req, res, env).then((handled) => !handled && next(), next);
     });
+    // Scheduled posts, as in production; stopped when Vite restarts the server
+    const stop = startScheduler(env);
+    server.httpServer?.once('close', stop);
   },
 });
 

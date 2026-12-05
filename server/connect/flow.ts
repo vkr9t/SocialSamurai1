@@ -22,7 +22,7 @@ import type { Env } from '../discover/types.ts';
 import { FLOW_LABEL, keyRing, open, seal, secretLabel } from './crypto.ts';
 import { blueskyProfile, OAUTH, pkce, verifyBluesky, type OAuthProvider, type Profile, type Tokens } from './providers.ts';
 import { deleteConnection, getConnection, listConnections, saveConnection, updateConnection } from './store.ts';
-import { ApiError, KEY_SETUP, needRing, withAccount, type UserRef } from './tokens.ts';
+import { ApiError, KEY_SETUP, needRing, withAccount, type SignedIn } from './tokens.ts';
 
 export { KEY_SETUP };
 export const COOKIE = 'ss_connect';
@@ -96,7 +96,7 @@ export async function connections(env: Env, jwt: string): Promise<ConnectionsRes
 
 /* ------------------------------------------------------------------- OAuth */
 
-export function start(req: IncomingMessage, env: Env, platform: OAuthProvider['platform'], user: UserRef) {
+export function start(req: IncomingMessage, env: Env, platform: OAuthProvider['platform'], user: SignedIn) {
   const ring = needRing(env);
   const p = OAUTH[platform];
   if (!p.configured(env)) throw new HttpError(503, p.setup);
@@ -144,7 +144,7 @@ export async function callback(req: IncomingMessage, env: Env, platform: OAuthPr
 
 /* ----------------------------------------------------------------- Bluesky */
 
-export async function connectBluesky(env: Env, user: UserRef, body: unknown) {
+export async function connectBluesky(env: Env, user: SignedIn, body: unknown) {
   const ring = needRing(env);
   const b = (body ?? {}) as { handle?: unknown; appPassword?: unknown };
   const handle = typeof b.handle === 'string' ? b.handle.trim().replace(/^@/, '') : '';
@@ -170,7 +170,7 @@ export async function connectBluesky(env: Env, user: UserRef, body: unknown) {
  * Proves the stored sign-in still works — refreshing it if it's due — and updates the account's name and
  * picture. A sign-in that stopped working comes back with health 'reconnect' and the reason.
  */
-export async function check(env: Env, user: UserRef, platform: ConnectPlatform): Promise<SocialAccount> {
+export async function check(env: Env, user: SignedIn, platform: ConnectPlatform): Promise<SocialAccount> {
   try {
     const profile: Profile = await withAccount(
       env,
@@ -197,7 +197,7 @@ export async function check(env: Env, user: UserRef, platform: ConnectPlatform):
 
 /* -------------------------------------------------------------- disconnect */
 
-export async function disconnect(env: Env, user: UserRef, platform: ConnectPlatform) {
+export async function disconnect(env: Env, user: SignedIn, platform: ConnectPlatform) {
   const ring = keyRing(env);
   const row = await getConnection(env, user.jwt, platform);
   if (!row) return;
